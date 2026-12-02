@@ -271,7 +271,7 @@ test.describe("관객 반응 (먼저 본 사람들)", () => {
 test.describe("다른 후보도 고민했어요", () => {
   const box = (page: import("@playwright/test").Page) => page.getByRole("button", { name: copy.result.considered });
 
-  test("접혀 있다가 펼치면 연출에 나온 후보 4편의 제목과 뺀 이유가 모두 나온다 (포스터 없이)", async ({ page }) => {
+  test("접혀 있다가 펼치면 연출에 나온 후보 4편의 제목·뺀 이유·썸네일이 모두 나온다", async ({ page }) => {
     await mockApi(page); // 서버가 후보 4편을 준다
     await goToResult(page);
 
@@ -290,11 +290,37 @@ test.describe("다른 후보도 고민했어요", () => {
     await expect(box(page)).toHaveAttribute("aria-expanded", "false");
     await expect(page.getByText("〈후보 영화 1〉")).toBeHidden();
     await box(page).click();
-    // 고민의 흔적일 뿐 선택지가 아니다: 포스터도, 누를 수 있는 것도 없다
+    // 썸네일은 후보마다 늘 나온다(태오 시안 11/30). 서버가 화면 정보(movie)를 주지 않은 후보는 바꿀 수 없어서 버튼이 없다
     const list = page.getByRole("list").filter({ hasText: "〈후보 영화 1〉" });
-    await expect(list.locator("img")).toHaveCount(0);
+    await expect(list.locator("img")).toHaveCount(4);
     await expect(list.getByRole("button")).toHaveCount(0);
     await expect(list.getByRole("link")).toHaveCount(0);
+    expect(await overflowsSideways(page)).toBe(false);
+  });
+
+  test('"이 영화로 볼게요"를 누르면 그 후보가 결과가 되고, 처음 추천작은 후보 칸으로 내려간다', async ({ page }) => {
+    const base = recommendOk();
+    const swapTo = { ...base.movie, id: 1000, title: "후보 영화 1", reason: "바꾼 영화를 고른 이유", providers: [provider("watcha")] };
+    const nowhere = { ...base.movie, id: 1001, title: "후보 영화 2", providers: [] };
+    const [r1, r2] = rejects(2);
+    await mockApi(page, { recommend: recommendOk({}, { rejects: [{ ...r1, movie: swapTo }, { ...r2, movie: nowhere }] }) });
+    await goToResult(page);
+    await box(page).click();
+
+    // 볼 곳이 없는 후보는 버튼 대신 이유가 나온다
+    await expect(page.getByRole("button", { name: copy.result.swap.button })).toHaveCount(1);
+    await expect(page.getByText(copy.result.swap.nowhere)).toBeVisible();
+
+    await page.getByRole("button", { name: copy.result.swap.button }).click();
+    await expect(page.getByText("바꾼 영화를 고른 이유")).toBeVisible();
+    await box(page).click();
+    await expect(page.getByText(`〈기생충〉`)).toBeVisible();
+    await expect(page.getByText(copy.result.swap.first)).toBeVisible();
+    await expect(page.getByText("〈후보 영화 1〉")).toHaveCount(0);
+
+    // 처음 추천작으로 되돌릴 수도 있다
+    await page.getByRole("button", { name: copy.result.swap.button }).first().click();
+    await expect(page.getByText(base.movie.reason)).toBeVisible();
     expect(await overflowsSideways(page)).toBe(false);
   });
 

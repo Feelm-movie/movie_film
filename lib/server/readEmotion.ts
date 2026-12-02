@@ -1,5 +1,5 @@
 import "server-only";
-import { EMOTION_DIRECTIONS, EMOTIONS, type DirectionId, type EmotionId, type EmotionSuccess } from "@/types/api";
+import { DIRECTIONS, EMOTIONS, type DirectionId, type EmotionId, type EmotionSuccess } from "@/types/api";
 import { AiError, BudgetError, chatJson } from "./openai";
 
 // 감정 읽기 (임시 로직: LLM이 직접 판단).
@@ -26,8 +26,9 @@ const SYSTEM = `너는 사용자가 쓴 한 문장에서 지금 감정을 읽는
 (sad 슬픔, tired 지침, anxious 불안, angry 화남, lonely 외로움, listless 무기력·축 처짐, excited 설렘, happy 기쁨)
 반어·부정 표현은 실제 감정으로 읽는다(예: "안 슬프다면 거짓말" → sad).
 감정이 드러나지 않거나 판단하기 어렵다면 emotion은 null.
-direction_guess는 그 감정에서 고를 수 있는 방향 중, 문장에 바라는 쪽이 드러날 때만 고른다. 없으면 null.
-${EMOTIONS.map((e) => `- ${e}: ${EMOTION_DIRECTIONS[e].options.map((d) => `${d}(${DIRECTION_MEANING[d]})`).join(", ")}`).join("\n")}
+direction_guess는 사용자가 영화로 "바라는 것"이다. 지금 감정과 따로 읽는다(예: 외로운데 힘 나는 영화 → energy, 화났는데 조용히 쉬고 싶다 → rest).
+문장에 바라는 쪽이 드러날 때만 아래 10개 중 하나를 고르고, 드러나지 않으면 null.
+${DIRECTIONS.map((d) => `- ${d}: ${DIRECTION_MEANING[d]}`).join("\n")}
 keywords는 문장 안에 실제로 있는 감정 낱말을 원문 그대로 0~3개.
 crisis는 스스로를 해치거나 삶을 끝내려는 뜻이 보일 때만 true.
 형식: {"emotion": "sad"|...|null, "direction_guess": "cry"|...|null, "keywords": ["..."], "crisis": false}`;
@@ -53,8 +54,8 @@ export async function readEmotion(text: string, skipCrisis = false): Promise<Emo
   if (raw.crisis === true && !skipCrisis) return { ok: true, crisis: true };
   if (!EMOTIONS.includes(raw.emotion as EmotionId)) return unknown;
   const emotion = raw.emotion as EmotionId;
-  // 방향은 그 감정의 칩 목록 안에 있을 때만 (약속: 항상 options 안의 값)
-  const guess = EMOTION_DIRECTIONS[emotion].options.includes(raw.direction_guess as DirectionId)
+  // 바람은 감정의 칩 목록 밖이어도 받는다(설계 v2). 화면이 목록에 없으면 칩을 하나 더 보여 준다
+  const guess = DIRECTIONS.includes(raw.direction_guess as DirectionId)
     ? (raw.direction_guess as DirectionId)
     : null;
   // 밑줄 표시용이라 문장에 실제로 있는 낱말만 남긴다 (AI가 지어낸 낱말 차단)

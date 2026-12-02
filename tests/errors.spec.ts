@@ -110,28 +110,53 @@ test.describe("시간 초과", () => {
 });
 
 test.describe("감정을 못 읽었을 때", () => {
-  test("감정을 직접 고르면 그 감정의 방향 칩으로 이어지고, 고른 감정으로 추천을 요청한다", async ({ page }) => {
+  // 태오 시안 11/30: 감정을 되묻지 않고 어느 감정에도 통하는 방향 칩 넷을 바로 보여 준다. "지금 마음이 ○○" 줄은 없다
+  test("방향 칩 넷이 바로 나오고, 고른 방향에 맞는 감정으로 추천을 요청한다", async ({ page }) => {
     const calls = await mockApi(page, { emotion: emotionOk({ emotion: null, direction_guess: null, keywords: [] }) });
     await page.goto("/");
     await send(page);
 
-    await expect(page.getByText(copy.emotionPick.title)).toBeVisible();
-    await expect(page.getByRole("list").filter({ has: page.getByRole("button", { name: copy.emotionPick.labels.sad }) }).getByRole("button")).toHaveCount(8);
+    await expect(page.getByText(copy.direction.question)).toBeVisible();
+    await expect(page.getByText(copy.direction.lead)).toHaveCount(0);
+    for (const label of Object.values(copy.direction.unknownLabels)) await expect(page.getByRole("button", { name: label })).toBeVisible();
 
-    await page.getByRole("button", { name: copy.emotionPick.labels.angry }).click();
-    await expect(page.getByText(`${copy.direction.lead} ${copy.direction.feel.angry}`)).toBeVisible();
-    await expect(page.getByRole("button", { name: copy.direction.labels.angry.vent })).toBeVisible();
-
-    await skipButton(page).click();
+    await page.getByRole("button", { name: copy.direction.unknownLabels.thrill }).click();
     await expect(retryCard(page)).toBeVisible();
-    expect(calls.recommend[0]).toMatchObject({ emotion: "angry", direction: "vent" }); // angry의 기본 방향
+    expect(calls.recommend[0]).toMatchObject({ emotion: "listless", direction: "thrill" });
   });
 
-  test('"다시 적을게요"를 누르면 처음 화면으로 돌아간다', async ({ page }) => {
-    await mockApi(page, { emotion: emotionOk({ emotion: null, direction_guess: null, keywords: [] }) });
+  test('"그냥 골라 주세요"를 누르면 쉬는 쪽으로 찾는다', async ({ page }) => {
+    const calls = await mockApi(page, { emotion: emotionOk({ emotion: null, direction_guess: null, keywords: [] }) });
     await page.goto("/");
     await send(page);
-    await page.getByRole("button", { name: copy.emotionPick.back }).click();
-    await expect(input(page)).toBeVisible();
+    await skipButton(page).click();
+    await expect(retryCard(page)).toBeVisible();
+    expect(calls.recommend[0]).toMatchObject({ emotion: "tired", direction: "rest" });
+  });
+});
+
+test.describe("바람이 감정의 칩 목록에 없을 때 (설계 v2)", () => {
+  // "외로운데 힘 나는 영화": 외로움 칩에는 힘 얻기가 없다. 문장에서 읽은 바람을 맨 앞 칩으로 더하고 미리 강조한다
+  test("읽은 바람 칩이 맨 앞에 더해지고, 누르면 그 방향으로 요청한다", async ({ page }) => {
+    const calls = await mockApi(page, { emotion: emotionOk({ emotion: "lonely", direction_guess: "energy", keywords: [] }) });
+    await page.goto("/");
+    await send(page);
+
+    const chip = page.getByRole("button", { name: copy.direction.anyLabels.energy });
+    await expect(chip).toBeVisible();
+    for (const label of Object.values(copy.direction.labels.lonely)) await expect(page.getByRole("button", { name: label })).toBeVisible();
+
+    await chip.click();
+    await expect(retryCard(page)).toBeVisible();
+    expect(calls.recommend[0]).toMatchObject({ emotion: "lonely", direction: "energy" });
+  });
+
+  test('"그냥 골라 주세요"도 읽은 바람으로 찾는다', async ({ page }) => {
+    const calls = await mockApi(page, { emotion: emotionOk({ emotion: "lonely", direction_guess: "energy", keywords: [] }) });
+    await page.goto("/");
+    await send(page);
+    await skipButton(page).click();
+    await expect(retryCard(page)).toBeVisible();
+    expect(calls.recommend[0]).toMatchObject({ emotion: "lonely", direction: "energy" });
   });
 });

@@ -1,6 +1,6 @@
 import "server-only";
 import {
-  EMOTION_DIRECTIONS,
+  DIRECTIONS,
   EMOTIONS,
   type ApiError,
   type DirectionId,
@@ -73,8 +73,8 @@ function parseRequest(raw: unknown): Parsed | null {
   if (r.emotion !== undefined || r.direction !== undefined) {
     if (!EMOTIONS.includes(r.emotion as EmotionId)) return null;
     const emotion = r.emotion as EmotionId;
-    // 방향은 그 감정의 칩 목록 안에 있어야 해요. "그냥 골라 주세요"도 화면이 목록 안의 값을 채워 보내요.
-    if (!EMOTION_DIRECTIONS[emotion].options.includes(r.direction as DirectionId)) return null;
+    // 방향은 10개 중 하나면 받아요. 감정 칩 목록 밖이어도 문장에서 읽은 바람이면 화면이 칩을 더해 보내요(설계 v2)
+    if (!DIRECTIONS.includes(r.direction as DirectionId)) return null;
     // seen(최근 추천받은 영화)·disliked(싫어요 목록)는 선택 칸이라, 틀린 항목은 버리고 요청은 통과시켜요 (variety.ts)
     const seen = parseSeen(r.seen);
     const disliked = parseSeen(r.disliked, MAX_DISLIKED);

@@ -89,22 +89,6 @@ export const copy = {
     openForm: "구글폼에서 남기기",
     close: "닫기",
   },
-  // 감정을 못 읽었을 때 직접 고르는 화면 (임시 문구. 시안이 없어서 민주가 채워 둠)
-  emotionPick: {
-    title: "지금 마음을 한 번만 골라 주실래요?",
-    guide: "가장 가까운 걸 고르면 거기서부터 골라 드릴게요.",
-    labels: {
-      sad: "슬퍼요",
-      tired: "지쳤어요",
-      anxious: "불안해요",
-      angry: "화가 나요",
-      lonely: "외로워요",
-      listless: "축 처져요",
-      excited: "설레요",
-      happy: "기뻐요",
-    } satisfies Record<EmotionId, string>,
-    back: "다시 적을게요",
-  },
   // 감정 방향 한 번 묻기 (임시 문구. v1 시안에서 가져옴)
   direction: {
     lead: "지금 마음이", // 뒤에 feel이 붙는다: "지금 마음이 지쳐 있군요"
@@ -119,6 +103,14 @@ export const copy = {
       happy: "기쁘군요",
     } satisfies Record<EmotionId, string>,
     question: "지금은 어떤 영화가 필요하세요?",
+    // 감정을 못 읽었을 때 바로 보여 주는 방향 칩 넷 (태오 시안 11/30). 어느 감정에도 통하는 것으로, 감정별 칩과 같은 말을 쓴다
+    unknownLabels: { rest: "아무 생각 없이 쉬고 싶어요", laugh: "웃고 싶어요", thrill: "다른 데 푹 빠지고 싶어요", energy: "힘을 얻고 싶어요" },
+    // 문장에서 읽은 바람이 그 감정의 칩 목록에 없을 때 맨 앞에 더하는 칩 문구 (설계 v2)
+    anyLabels: {
+      cry: "실컷 울고 싶어요", comfort: "위로받고 싶어요", shift: "기분을 바꾸고 싶어요", stay: "이 기분 그대로 있고 싶어요",
+      rest: "아무 생각 없이 쉬고 싶어요", energy: "힘을 얻고 싶어요", laugh: "웃고 싶어요", thrill: "다른 데 푹 빠지고 싶어요",
+      vent: "속 시원해지고 싶어요", think: "여운을 느끼고 싶어요",
+    } satisfies Record<DirectionId, string>,
     // 방향 칩 문구. 같은 방향 ID라도 감정에 따라 문구가 다를 수 있다 (예: comfort)
     labels: {
       sad: { cry: "실컷 울고 싶어요", comfort: "위로받고 싶어요", shift: "기분을 바꾸고 싶어요", stay: "이 기분 그대로 있고 싶어요" },
@@ -160,6 +152,13 @@ export const copy = {
     retry: "다른 영화 추천", // 같은 감정·방향으로 다시 추천받는다 (GA retry_click)
     opinion: "서비스 의견 남기기", // 누르면 아래 opinion 팝업이 열린다
     considered: "다른 후보도 고민했어요",
+    // 고민했던 후보를 결과의 영화로 바꿀 때 (태오 시안 11/30). 기본은 딱 1편이고, 더 끌리는 후보가 있는 사람만 한 번 더 눌러 바꾼다
+    swap: {
+      button: "이 영화로 볼게요",
+      first: "처음에 골라 드린 영화예요.", // 바꾼 뒤, 처음 추천작 옆 뺀 이유 자리에 붙는 말
+      notMine: "내 OTT에는 없어요",
+      nowhere: "지금은 볼 수 있는 곳이 없어요", // 볼 곳이 없어 바꿀 수 없는 후보. 버튼 자리에 나온다
+    },
     feedback: {
       label: "이번 영화 추천은 어떠셨나요?",
       like: "추천 만족해요", // 좋아요 (GA feedback_like)

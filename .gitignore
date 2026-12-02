@@ -24,3 +24,8 @@ coverage/
 # 기타
 .DS_Store
 npm-debug.log*
+
+.vercel
+.env*
+# 키 이름 예시 파일은 올린다 (위 .env* 줄은 vercel link가 더함)
+!.env.example
