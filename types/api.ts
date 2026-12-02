@@ -195,6 +195,9 @@ export type Reject = {
   title: string;               // 한국어 제목
   poster_path: string;         // TMDB 이미지 경로 (화면이 주소 앞부분을 붙임, 배경색도 화면이 포스터에서 뽑음)
   reason: string;              // 이번에 뺀 이유 (AI 문장)
+  // 결과 화면에서 "이 영화로 볼게요"로 바꿀 때 쓰는 화면 정보 (태오 시안 11/30, 12/2 옮김).
+  // reason은 이 영화를 추천한다면 쓸 이유(AI의 pick_reason). 없으면 화면이 바꾸기 버튼을 그리지 않는다(가짜 응답 등)
+  movie?: RecommendSuccess['movie'];
 };
 
 // 추천에만 있는 결과 'no_more' (200): 이 감정·방향·OTT로 보여 줄 영화를 다 보여 줌.

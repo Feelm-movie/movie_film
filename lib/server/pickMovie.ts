@@ -5,6 +5,7 @@ import { getAudienceNotes } from "./audienceNotes";
 import { AiError, BudgetError, chatJson } from "./openai";
 import { ONE_MOVIE_RULE } from "./ragAi";
 import { ragCandidates, ragReady, type RagResult } from "./recommendRag";
+import { localCandidates, localReady } from "./localEngine";
 import { myOttFirst, rejectReason } from "./rejectReason";
 import { TmdbError, detailUrls, findMovie, movieInfo, type MovieInfo } from "./tmdb";
 import { pickOne, uniqueById } from "./variety";
@@ -129,11 +130,16 @@ export async function pickMovie(req: RecommendRequest, coldStart: boolean, start
   // RAG가 켜져 있으면 먼저 영화 표에서 후보를 찾는다. 고르기 AI까지 가서 실패하면 오류로 끝내고(임시 로직을 돌릴 시간이 없다),
   // 그 전 단계에서 실패하거나 후보가 모자라면(fallback) 아래 임시 로직으로 넘어간다.
   let rag: RagResult | null = null;
-  if (ragReady()) {
+  // 예전 엔진(RECOMMEND_ENGINE=local)도 같은 자리에 들어온다. 영화 6,682편 파일에서 찾는다(localEngine.ts)
+  const local = localReady();
+  if (local || ragReady()) {
     try {
-      rag = await ragCandidates(req, DIRECTION_ASK[req.direction], startedAt, deadline);
+      rag = local
+        ? await localCandidates(req, DIRECTION_ASK[req.direction], startedAt, deadline)
+        : await ragCandidates(req, DIRECTION_ASK[req.direction], startedAt, deadline);
     } catch (e) {
       // 예상하지 못한 오류(영화 표가 약속과 다른 모양을 주는 등)로 추천이 멈추면 안 된다. 오류 종류만 남기고 임시 로직으로 넘어간다
+      if (local) console.warn("local engine error:", e instanceof Error ? e.message.slice(0, 200) : e); // 데이터 파일 경로·모양 문제를 찾으려고 남긴다(사용자 문장 없음)
       rag = { kind: "fallback", reason: `unexpected:${e instanceof Error ? e.name : "unknown"}` };
     }
   }
@@ -180,7 +186,8 @@ export async function pickMovie(req: RecommendRequest, coldStart: boolean, start
             if (info && dislikedIds.has(info.id)) excluded.add(info.id);
             // RAG 후보(c.id 있음)는 영화 표의 소재 칸으로 이미 걸렀으므로 TMDB 키워드로 다시 거르지 않는다.
             // 다시 거르면 성폭력·아동학대처럼 사람이 다시 판정해 둔 결과가 키워드 때문에 뒤집힌다.
-            const safe = c.id !== undefined || !touchesAny(info?.keywords ?? [], avoid);
+            // 예전 엔진은 소재 칸이 없으므로 TMDB 키워드로 거른다
+            const safe = (c.id !== undefined && !local) || !touchesAny(info?.keywords ?? [], avoid);
             return info && !seenIds.has(info.id) && !dislikedIds.has(info.id) && safe ? { c, info } : null;
           })(),
           checkBudget,
@@ -213,14 +220,20 @@ export async function pickMovie(req: RecommendRequest, coldStart: boolean, start
   // 확인된 영화만 쓰므로 포스터가 항상 있다. 모자라면 있는 만큼만(0편이면 화면이 연출을 건너뜀).
   const chosenOnMyOtt = mine(chosen);
   // 고른 OTT에 있는 후보를 먼저 채우고, 모자라면 없는 후보로 채운다(myOttFirst)
+  // movie: 결과 화면에서 이 후보로 바꿀 때 쓰는 정보. 보러 가기 주소는 검색·TMDB 링크 그대로다(앱 상세 주소는 추천작만 찾는다)
   const rejects: Reject[] = myOttFirst(unique.filter((m) => m !== chosen), mine)
     .slice(0, REJECTS)
-    .map((m) => ({
-      id: m.info.id,
-      title: m.info.title,
-      poster_path: m.info.poster_path,
-      reason: rejectReason(m.c.skip_reason, m.info.providers, req.my_ott, chosenOnMyOtt),
-    }));
+    .map((m) => {
+      const { keywords: _k, ...info } = m.info;
+      void _k;
+      return {
+        id: m.info.id,
+        title: m.info.title,
+        poster_path: m.info.poster_path,
+        reason: rejectReason(m.c.skip_reason, m.info.providers, req.my_ott, chosenOnMyOtt),
+        movie: { ...info, reason: m.c.pick_reason, providers: info.providers.map((p) => ({ ...p, is_my_ott: req.my_ott.includes(p.id) })) },
+      };
+    });
 
   // 위키데이터에 작품 ID가 있는 OTT는 앱 상세 화면 주소로 바꾼다. 없으면 검색·TMDB 링크 그대로.
   // 전체 15초 안에서 남은 만큼만 기다린다. 못 받으면 검색·TMDB 링크로 보낸다.

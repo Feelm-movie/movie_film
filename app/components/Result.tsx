@@ -21,6 +21,8 @@ type Props = {
   onFeedback: (kind: Feedback) => void;
   /** 고민했던 후보: 고르는 과정 연출에 나온 후보 그대로 0~4편 (HomeShell). 한 편도 없으면 칸이 나오지 않는다 */
   considered?: Considered[];
+  /** 후보를 결과의 영화로 바꾼다 (태오 시안 11/30). 후보에 화면 정보(movie)가 있을 때만 버튼이 나온다 */
+  onSwap?: (id: number) => void;
   /** 고민했던 후보를 펼쳤을 때 (GA candidates_expand) */
   onExpand?: () => void;
   /** "의견 남기기"를 눌렀을 때 (GA opinion_click) */
@@ -28,7 +30,7 @@ type Props = {
 };
 
 export type Feedback = "like" | "dislike";
-export type Considered = { title: string; reason: string };
+export type Considered = { id: number; title: string; posterPath: string; reason: string; movie?: RecommendSuccess["movie"] };
 
 // 반응 카드 버튼: 아이콘이 위, 글자가 아래
 const card = "home-press flex min-h-[68px] flex-col items-center justify-center gap-2 rounded-2xl border px-1 py-3 text-center text-[13px] font-medium leading-tight";
@@ -57,7 +59,7 @@ function formatVotes(n: number) {
 // 평점·상영시간은 없을 수 있다. 없으면 그 자리만 빠지고 배치는 그대로다.
 // 그 아래: 고민했던 후보(접어 둠) → 좋아요·싫어요.
 // 관객 반응("먼저 본 사람들")은 서버가 줄 때만(1~3줄) 줄거리 아래에 나온다. 없으면 칸 전체가 빠진다 (PRD 1.10.6).
-export default function Result({ result, hasMyOtt, onGo, onRetry, onFeedback, considered = [], onExpand, onOpinion }: Props) {
+export default function Result({ result, hasMyOtt, onGo, onRetry, onFeedback, considered = [], onSwap, onExpand, onOpinion }: Props) {
   const [open, setOpen] = useState(false);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
   // 서비스 의견 남기기 (v1 시안): 폰과 좁은 화면은 아래에서 시트가 올라오고, 넓은 화면(1024px~)은 버튼 자리에서 폼이 펼쳐진다
@@ -213,7 +215,9 @@ export default function Result({ result, hasMyOtt, onGo, onRetry, onFeedback, co
           )}
         </dl>
 
-        {/* 고민했던 후보: 선택지가 아니라 고민의 흔적이라 포스터 없이 제목과 뺀 이유만, 눌러도 바뀌지 않는다 */}
+        {/* 고민했던 후보: 펼치면 후보마다 제목·뺀 이유와 함께 포스터·소개가 바로 보인다(하나씩 다시 눌러 펼치지 않는다, 태오 시안 11/30).
+            더 끌리는 영화가 있으면 "이 영화로 볼게요"로 결과의 영화를 바꿀 수 있다. 볼 곳이 없는 후보는 버튼 대신 그 이유를 적는다.
+            서버가 화면 정보(movie)를 주지 않은 후보는 예전처럼 제목과 뺀 이유만 보인다 */}
         {considered.length > 0 && (
           <div className="mt-3 rounded-2xl border border-line">
             <button
@@ -246,12 +250,47 @@ export default function Result({ result, hasMyOtt, onGo, onRetry, onFeedback, co
               className="home-fold grid scroll-mb-4"
             >
               <div className="min-h-0 overflow-hidden">
-                <ul className="flex flex-col gap-3 px-4 pb-4 text-sm leading-relaxed">
-                  {considered.map((c) => (
-                    <li key={c.title}>
-                      <span className="font-medium">〈{c.title}〉</span> <span className="text-ink-muted">{c.reason}</span>
-                    </li>
-                  ))}
+                <ul className={`flex flex-col px-4 pb-4 text-sm leading-relaxed ${onSwap ? "gap-5" : "gap-3"}`}>
+                  {considered.map((c) => {
+                    // 썸네일은 후보마다 늘 나온다(포스터 경로는 서버가 항상 준다). 소개·바꾸기는 화면 정보(movie)가 있을 때만
+                    const cm = c.movie;
+                    const canSwap = !!cm && !!onSwap && cm.providers.length > 0;
+                    // 내 OTT를 골랐는데 이 후보는 거기에 없을 때. 뺀 이유가 이미 그 얘기면 다시 적지 않는다
+                    const notMine = !!cm && canSwap && hasMyOtt && !cm.providers.some((p) => p.is_my_ott) && !c.reason.includes("OTT");
+                    return (
+                      <li key={c.id}>
+                        <p>
+                          <span className="font-medium">〈{c.title}〉</span> <span className="text-ink-muted">{c.reason}</span>
+                        </p>
+                        <div className="mt-2 flex gap-3">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img src={tmdbImage(c.posterPath, "w342")} alt="" width={64} height={96} draggable={false} className="h-24 w-16 shrink-0 rounded-lg object-cover" />
+                          <div className="flex min-w-0 flex-1 flex-col">
+                            {cm && (
+                              <>
+                                <p className="text-xs text-ink-muted">
+                                  {[`${cm.year}${copy.result.yearSuffix}`, cm.runtime !== null ? `${cm.runtime}${copy.result.runtimeUnit}` : null, cm.genres[0] ?? null].filter(Boolean).join(" · ")}
+                                </p>
+                                <p className="mt-1 line-clamp-3 text-[13px] leading-5">{cm.overview}</p>
+                              </>
+                            )}
+                            {notMine && <p className="mt-1 text-xs text-ink-muted">{copy.result.swap.notMine}</p>}
+                            {!cm || !onSwap ? null : canSwap ? (
+                              <button
+                                type="button"
+                                onClick={() => onSwap(c.id)}
+                                className="home-press mt-2 inline-flex min-h-11 cursor-pointer items-center self-start rounded-full border border-white/15 px-4 text-[13px] font-medium text-ink hover:border-amber/50 hover:text-amber-soft"
+                              >
+                                {copy.result.swap.button}
+                              </button>
+                            ) : (
+                              <p className="mt-1 text-xs text-ink-muted">{copy.result.swap.nowhere}</p>
+                            )}
+                          </div>
+                        </div>
+                      </li>
+                    );
+                  })}
                 </ul>
               </div>
             </div>

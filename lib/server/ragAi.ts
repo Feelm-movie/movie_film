@@ -51,9 +51,18 @@ export type PickInput = {
   situation: string | null;
   emotion: EmotionId;
   directionAsk: string; // 고른 방향을 풀어 쓴 말 (pickMovie.ts의 DIRECTION_ASK)
-  // TMDB에서 온 글(줄거리 등)은 넣지 않는다. 우리 프로필 글 3종과 제목·연도만 준다
-  movies: { title: string; year: number | null; situation: string; character_feel: string; after_feel: string }[];
+  // 영화 표(RAG)는 프로필 글 3종, 예전 엔진(localEngine.ts)은 줄거리·장르·한 줄 소개를 준다
+  movies: ({ title: string; year: number | null } & (
+    | { situation: string; character_feel: string; after_feel: string }
+    | { overview: string; genres: string[]; tagline: string }
+  ))[];
 };
+
+// 후보 한 편을 AI에게 보여 줄 글로 바꾼다
+const describe = (m: PickInput["movies"][number]) =>
+  "overview" in m
+    ? `- 줄거리: ${m.overview}\n- 장르: ${m.genres.join(", ") || "-"}${m.tagline ? `\n- 한 줄 소개: ${m.tagline}` : ""}`
+    : `- 다루는 상황: ${m.situation}\n- 등장인물의 감정: ${m.character_feel}\n- 보고 난 뒤: ${m.after_feel}`;
 
 /** AI가 정한 순위의 한 줄. index는 PickInput.movies의 자리(0부터). skip_replaced: 탈락 이유를 기본 문구로 바꿨으면 AI의 원래 문장(추적 기록용), 아니면 null */
 export type Ranked = { index: number; pick_reason: string; skip_reason: string; skip_replaced: string | null };
@@ -156,7 +165,7 @@ const titleKey = (t: string) => t.replace(/\s*\(\d{4}\)\s*$/, "").toLowerCase().
  */
 export async function pickRanked(input: PickInput, timeoutMs: number): Promise<{ message: string; ranked: Ranked[] }> {
   const list = input.movies
-    .map((m, i) => `${i + 1}. ${m.title}${m.year ? ` (${m.year})` : ""}\n- 다루는 상황: ${m.situation}\n- 등장인물의 감정: ${m.character_feel}\n- 보고 난 뒤: ${m.after_feel}`)
+    .map((m, i) => `${i + 1}. ${m.title}${m.year ? ` (${m.year})` : ""}\n${describe(m)}`)
     .join("\n");
   // 마음이 약한 감정일 때만 한 줄 더한다. 소재 표시(태그)는 〈빈집〉(남편의 폭행)과 〈신데렐라〉(계모의 구박)를 똑같이 "학대 중심"으로 적어 코드로는 구분이 안 된다.
   // 프로필 글에는 "남편에게 맞고 사는"처럼 드러나 있어 AI가 글을 읽고 거르게 한다(11/29 동훈 결정, C안). 코드 거르기의 보조 장치다.
