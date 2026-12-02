@@ -8,7 +8,9 @@ const BASE = "https://api.themoviedb.org/3";
 const TIMEOUT_MS = 2000; // 설계 문서 "시간 예산": TMDB 호출은 각 2초
 const MIN_VOTES = 50; // 평가한 사람이 이보다 적으면 평점을 숨긴다(화면이 null이면 칸을 숨김)
 
-export const tmdbReady = () => Boolean(process.env.TMDB_API_KEY);
+// Vercel movie_film 프로젝트에는 예전 앱이 넣은 TMDB_ACCESS_TOKEN(v4 토큰)만 있어 그 이름도 받는다(12/2)
+const tmdbKey = () => process.env.TMDB_API_KEY || process.env.TMDB_ACCESS_TOKEN || "";
+export const tmdbReady = () => Boolean(tmdbKey());
 
 /**
  * TMDB에 물어보지 못했을 때(키 오류·서버 오류·연결 끊김·시간 초과). "그런 영화가 없다"(404)와 구분한다.
@@ -19,7 +21,7 @@ export class TmdbError extends Error {}
 // 키가 v4 읽기 토큰(eyJ…)이면 헤더로, v3 API 키면 주소에 붙여 보낸다.
 // 404(그런 영화 없음)만 null이고, 나머지 실패는 TmdbError로 알린다(고르는 쪽이 그 후보만 버리고 장애였는지 기억한다)
 async function get<T>(path: string, params: Record<string, string>): Promise<T | null> {
-  const key = process.env.TMDB_API_KEY ?? "";
+  const key = tmdbKey();
   const bearer = key.startsWith("eyJ");
   const qs = new URLSearchParams({ ...params, ...(bearer ? {} : { api_key: key }) });
   let res: Response;
