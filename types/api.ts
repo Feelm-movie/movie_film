@@ -155,11 +155,15 @@ export type RecommendRequest = {
   // seen과 따로 두는 이유: 회차마다 5편씩 쌓여 seen(20편)에 넣으면 4회차에 꽉 차고 예전 추천이 밀려나서.
   // 없거나 빈 배열이면 빼지 않음
   shown?: SeenMovie[];
+  // 본 뒤 만족도 카드에서 '좋아졌어요'라고 답한 영화(최근 것부터 최대 MAX_LIKED편, 12/3).
+  // 서버가 이 영화들과 결(줄거리·분위기 벡터)이 비슷한 영화의 점수를 조금 올린다. 빼지는 않는다. 없거나 빈 배열이면 그대로
+  liked?: SeenMovie[];
 };
 
 export type SeenMovie = { id: number; title: string }; // id: TMDB 영화 ID(movie.id), title: 한국어 제목(movie.title)
 export const MAX_SEEN = 20;
 export const MAX_DISLIKED = 50;
+export const MAX_LIKED = 10;
 export const MAX_SHOWN = 100;
 
 // ── ② 추천 응답 ───────────────────────────────────────────

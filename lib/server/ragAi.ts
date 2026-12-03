@@ -51,6 +51,7 @@ export type PickInput = {
   situation: string | null;
   emotion: EmotionId;
   directionAsk: string; // 고른 방향을 풀어 쓴 말 (pickMovie.ts의 DIRECTION_ASK)
+  liked?: string[]; // 본 뒤 '좋아졌어요'라고 한 영화 제목(12/3). 지금 마음에 맞는 영화 중 결이 비슷하면 앞세우게 한다
   // 영화 표(RAG)는 프로필 글 3종, 예전 엔진(localEngine.ts)은 줄거리·장르·한 줄 소개를 준다
   movies: ({ title: string; year: number | null } & (
     | { situation: string; character_feel: string; after_feel: string }
@@ -172,7 +173,9 @@ export async function pickRanked(input: PickInput, timeoutMs: number): Promise<{
   // 프로필 글에는 "남편에게 맞고 사는"처럼 드러나 있어 AI가 글을 읽고 거르게 한다(11/29 동훈 결정, C안). 코드 거르기의 보조 장치다.
   // "사용자에게 말하지 않는다"를 붙인 이유: 처음 문구("사용자는 마음이 약해져 있다")를 건네는 말에 그대로 따라 쓰거나 "학대 장면이 드러난 영화는 제외했어요"라고 설명했다(11/29).
   const careLine = TENDER.includes(input.emotion) ? "\n(고르는 기준, 사용자에게 말하지 않는다) 글에 폭행·학대 장면이 직접 드러나는 영화는 고르지 않는다." : "";
-  const user = `사용자의 감정: ${input.feel} (${input.emotion})\n${input.situation ? `사용자의 상황: ${input.situation}\n` : ""}원하는 것: ${input.directionAsk}${careLine}\n\n후보 목록\n${list}`;
+  // 좋았던 영화는 참고만 한다: 지금 감정·원하는 것에 맞는지가 먼저고, 비슷한 후보끼리 견줄 때 결이 닮은 쪽을 앞세운다 (12/3)
+  const likedLine = input.liked?.length ? `\n예전에 보고 좋았다고 한 영화: ${input.liked.join(", ")} (지금 마음에 맞는 후보 중 이 영화들과 결이 비슷하면 조금 앞세운다)` : "";
+  const user = `사용자의 감정: ${input.feel} (${input.emotion})\n${input.situation ? `사용자의 상황: ${input.situation}\n` : ""}원하는 것: ${input.directionAsk}${careLine}${likedLine}\n\n후보 목록\n${list}`;
   const raw = await chatJson<{ message?: unknown; ranked?: unknown }>(PICK_SYSTEM, user, 1100, timeoutMs, PICK_EFFORT);
 
   if (typeof raw.message !== "string" || !Array.isArray(raw.ranked)) throw new AiError("invalid");
