@@ -4,6 +4,7 @@ import type { SeenMovie } from "@/types/api";
 // types/api.ts의 MAX_SEEN·MAX_DISLIKED와 같은 값. 서버 단위 테스트(node)가 "@/" 경로의 값을 못 읽어 여기 따로 둔다
 const MAX_SEEN = 20;
 export const MAX_DISLIKED = 50;
+export const MAX_LIKED = 10; // types/api.ts의 MAX_LIKED와 같은 값
 
 // 추천이 매번 같은 영화로 몰리지 않게 하는 장치 (임시 로직 보강, 11/27).
 // AI는 같은 입력에 거의 같은 순서로 후보를 낸다. 1등을 그대로 쓰면 같은 문장에 3번 모두 '패딩턴 2'가 나왔다.

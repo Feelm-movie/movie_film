@@ -370,6 +370,116 @@
   transition: transform 700ms var(--home-ease-linger);
 }
 
+/* 만족도 카드 테두리의 빛 (12/3 태오): 본 영화 포스터에서 뽑은 색 세 개(--g1~3)가 테두리 선을 기준으로 햇빛처럼 일렁인다.
+   두 층으로 만든다.
+   1) 선(.home-review-ring): 테두리 2px 띠만 물들고, 색이 선을 따라 12초에 한 바퀴 흐른다(계속 도는 움직임이라 linear)
+   2) 번짐(.home-review-halo): 테두리 바로 바깥에 흐리게 퍼진 빛 두 겹. 두 겹은 색 시작 위치가 180도 달라서,
+      세기가 7·9초로 엇갈려 오르내리면 밝은 자리가 테두리를 따라 옮겨 다니며 일렁여 보인다(세 겹과 겉보기 차이가 거의 없어 두 겹만 둔다)
+   - 흐림(blur)은 움직이지 않는 겹에만 걸어 한 번만 그리고, 움직이는 것은 transform·opacity뿐이라 휴대폰에서도 가볍다
+   - 켜질 때는 결과 화면 앰비언트와 같은 1.4초 잔향 곡선, 카드가 떠오른 뒤(0.44초)에 시작한다 */
+.home-review-glow {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 1.4s var(--home-ease-linger) 0.44s;
+}
+.home-review-glow[data-on] {
+  opacity: 1;
+}
+
+/* 1) 선 */
+.home-review-ring {
+  position: absolute;
+  inset: -1px;
+  padding: 2px;
+  border-radius: calc(1rem + 1px);
+  overflow: hidden;
+  opacity: 0.64;
+  /* 가운데(content-box)를 뚫어 테두리 띠만 남긴다 */
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+}
+/* 카드 대각선보다 큰 정사각형 판. 가운데를 축으로 돈다 */
+.home-review-ring > span {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 150%;
+  aspect-ratio: 1;
+  translate: -50% -50%;
+  background: conic-gradient(var(--g1), var(--g2), var(--g3), var(--g1));
+  will-change: transform;
+  animation: home-ring-spin 12s linear infinite;
+}
+@keyframes home-ring-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+/* 2) 번짐은 카드 위에 얹어 빛을 더한다(screen). 카드 밑에 두면 카드 바탕에 가려 테두리 안팎의 밝기가 끊긴다 */
+.home-review-halo {
+  z-index: 1;
+  mix-blend-mode: screen;
+}
+/* 바깥 겹이 흐림을 맡고, 안쪽 겹이 테두리 바깥 2~8px 띠 모양을 맡는다(흐림 뒤에 마스크가 걸리면 가장자리가 잘려서 둘로 나눈다).
+   빛의 중심을 테두리 바로 바깥에 두고 흐림을 8px로 해서, 카드 안쪽으로는 몇 px만 꼬리처럼 스며들다 사라진다.
+   카드 위에 얹혀 있어서 테두리 안팎이 한 그라데이션으로 이어지고 단차가 생기지 않는다 */
+.home-review-halo > span {
+  position: absolute;
+  inset: 0;
+  filter: blur(8px);
+  will-change: opacity;
+  animation: var(--flicker) ease-in-out infinite alternate;
+}
+.home-review-halo > span > span {
+  position: absolute;
+  inset: -8px;
+  padding: 6px;
+  border-radius: calc(1rem + 8px);
+  background: conic-gradient(from var(--from), var(--g1), var(--g2), var(--g3), var(--g1));
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+}
+.home-review-halo > span:nth-child(1) {
+  --from: 0deg;
+  --flicker: home-sun-a 7s;
+}
+.home-review-halo > span:nth-child(2) {
+  --from: 180deg;
+  --flicker: home-sun-b 9s;
+}
+@keyframes home-sun-a {
+  from {
+    opacity: 0.41;
+  }
+  to {
+    opacity: 0.06;
+  }
+}
+@keyframes home-sun-b {
+  from {
+    opacity: 0.06;
+  }
+  to {
+    opacity: 0.37;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  /* 움직임 줄이기: 흐름·일렁임은 멈추고 물든 선과 옅은 번짐은 남긴다 */
+  .home-review-ring > span,
+  .home-review-halo > span {
+    animation: none;
+  }
+  .home-review-halo > span {
+    opacity: 0.22;
+  }
+}
+
 /* 보낸 뒤의 감사 화면: 내용이 나타난다 */
 @keyframes home-fade-in {
   from {

@@ -3,12 +3,12 @@
 import { Fragment, useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { flushSync } from "react-dom";
 import { ArrowRight, CircleAlert, RotateCw } from "lucide-react";
-import { EMOTION_DIRECTIONS, MAX_DISLIKED, MAX_SHOWN, type DirectionId, type EmotionId, type OttId, type Provider, type RecommendSuccess, type Reject, type SeenMovie } from "@/types/api";
+import { EMOTION_DIRECTIONS, MAX_DISLIKED, MAX_LIKED, MAX_SHOWN, type DirectionId, type EmotionId, type OttId, type Provider, type RecommendSuccess, type Reject, type SeenMovie } from "@/types/api";
 import { copy } from "@/content/copy";
 import { requestEmotion, requestRecommend, warm, type ClientError } from "@/lib/client/api";
 import { MY_OTT_KEY, ottValue, setMyOttProperty, track } from "@/lib/client/analytics";
 import { nextRecIndex } from "@/lib/client/recIndex";
-import { DISLIKED_KEY, SEEN_KEY, addSeen, cleanSeen } from "@/lib/client/seen";
+import { DISLIKED_KEY, LIKED_KEY, SEEN_KEY, addSeen, cleanSeen } from "@/lib/client/seen";
 import { useStored } from "@/lib/client/storage";
 import { REVIEW_ASKED_KEY, WATCHED_KEY, addAsked, addWatched, cleanAsked, cleanWatched, dueReview, type Watched } from "@/lib/client/watched";
 import FaceIcon from "./FaceIcon";
@@ -165,6 +165,12 @@ export default function HomeShell() {
   useEffect(() => {
     disliked.current = cleanSeen(storedDisliked, MAX_DISLIKED);
   }, [storedDisliked]);
+  // 본 뒤 '좋아졌어요'라고 한 영화(최대 MAX_LIKED편). 서버가 결이 비슷한 영화를 조금 앞세운다. ref에 두는 이유는 위와 같다
+  const [storedLiked, saveLiked] = useStored<unknown>(LIKED_KEY, null);
+  const liked = useRef<SeenMovie[]>([]);
+  useEffect(() => {
+    liked.current = cleanSeen(storedLiked, MAX_LIKED);
+  }, [storedLiked]);
   // 본 뒤 만족도 카드 (lib/client/watched.ts). '보러 가기'를 누른 영화와 이미 물어본 영화를 기억한다
   const [storedWatched, saveWatched, watchedReady] = useStored<unknown>(WATCHED_KEY, null);
   const [storedAsked, saveAsked] = useStored<unknown>(REVIEW_ASKED_KEY, null);
@@ -188,10 +194,14 @@ export default function HomeShell() {
   const answerReview = (mood: AfterMood) => {
     if (!review) return;
     track("review_submit", { after_mood: mood, movie_id: review.id });
-    // 별로였다면 싫어요와 같이 다음 추천부터 뺀다
+    // 별로였다면 싫어요와 같이 다음 추천부터 뺀다. 좋아졌다면 다음 추천에서 결이 비슷한 영화를 조금 앞세운다.
+    // 그저 그랬어요·아직 안 봤어요는 추천에 쓰지 않는다(GA 기록만)
     if (mood === "bad") {
       disliked.current = addSeen(disliked.current, { id: review.id, title: review.title }, MAX_DISLIKED);
       saveDisliked(disliked.current);
+    } else if (mood === "good") {
+      liked.current = addSeen(liked.current, { id: review.id, title: review.title }, MAX_LIKED);
+      saveLiked(liked.current);
     }
     closeReview();
   };
@@ -207,6 +217,12 @@ export default function HomeShell() {
   const lastChoice = useRef<Choice | null>(null); // 다시 추천받기는 같은 감정·같은 방향을 그대로 쓴다
   const clicked = useRef(new Set<string>()); // 보러 가기를 이미 누른 추천 ID. 추천 1건당 첫 클릭만 결정으로 센다 (GA is_first_click)
   const scroller = useRef<HTMLElement>(null);
+  // 오브 뒤의 빛 번짐은 스크롤 영역(main) 바깥에 있어서, 첫 화면이 길어져(만족도 카드 등) 스크롤되면 오브만 올라가고 빛은 남는다.
+  // 스크롤한 만큼 빛도 translate로 같이 올린다. top·transform의 0.7초 전환과 따로 움직여서 스크롤에 늦게 따라오지 않는다 (12/3)
+  const glow = useRef<HTMLSpanElement>(null);
+  const followScroll = (e: { currentTarget: HTMLElement }) => {
+    glow.current?.style.setProperty("translate", `0 ${-e.currentTarget.scrollTop}px`);
+  };
   const leaveTimer = useRef<number | undefined>(undefined);
   const typed = useRef(false); // input_start는 처음 타이핑할 때 한 번만 보낸다
   const recIndex = useRef(0); // 이번 방문에서 몇 번째로 받은 추천인지 (GA rec_index). 첫 추천이 1
@@ -356,6 +372,7 @@ export default function HomeShell() {
           ...(seen.current.length ? { seen: seen.current } : {}),
           // 싫어요한 영화. 마찬가지로 없으면 칸 자체를 보내지 않는다
           ...(disliked.current.length ? { disliked: disliked.current } : {}),
+          ...(liked.current.length ? { liked: liked.current } : {}),
           // 이 문장으로 이미 화면에 지나간 영화. 첫 추천에는 없어서 칸 자체를 보내지 않는다
           ...(shown.current.length ? { shown: shown.current } : {}),
         });
@@ -663,6 +680,7 @@ export default function HomeShell() {
           하-6(QA 11/27 "빛 번짐을 지금보다 10% 줄이기"): 지름을 440px에서 396px로 줄였다 */}
       {phase !== "result" && (
       <span
+        ref={glow}
         aria-hidden
         className={`home-glow pointer-events-none absolute left-1/2 size-[396px] rounded-full transition-[top,transform] duration-700 ease-(--home-ease-linger) motion-reduce:transition-none`}
         // 내용을 내린 만큼(--home-shift) 빛 번짐도 같이 내린다. 빠뜨리면 오브만 내려가고 빛은 위에 남는다
@@ -680,7 +698,7 @@ export default function HomeShell() {
       </header>
 
       {/* 헤더 높이만큼 위 여백을 두고 화면 맨 위부터 차지한다. 스크롤해 올라간 내용은 로고 아래에서 선으로 잘리지 않고 서서히 사라진다 */}
-      <main ref={scroller} className="no-scrollbar relative flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-clip pt-[68px] [mask-image:linear-gradient(to_bottom,transparent_0,transparent_16px,black_68px)]">
+      <main ref={scroller} onScroll={followScroll} className="no-scrollbar relative flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-clip pt-[68px] [mask-image:linear-gradient(to_bottom,transparent_0,transparent_16px,black_68px)]">
         {/* 웹: 창이 높으면 내용이 위에 몰리고 아래가 텅 비어서(11/30 태오 시안), 남는 높이의 절반 + 창 높이의 5%만큼 내용을 내린다.
             모든 단계가 같은 만큼 내려가므로 오브 자리는 단계가 바뀌어도 그대로다. 결과 화면은 내용이 길어서 덜 내린다.
             내리는 양은 home.css의 --home-shift · --result-shift에 있다. 창이 낮으면 0이고, 폰 배치에서는 이 칸이 없다 */}

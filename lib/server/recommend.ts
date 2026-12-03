@@ -18,7 +18,7 @@ import { mockErrorFor, mockRecommend, mockRecommendV0 } from "./mockRecommend";
 import { aiReady } from "./openai";
 import { pickMovie } from "./pickMovie";
 import { tmdbReady } from "./tmdb";
-import { MAX_DISLIKED, parseSeen } from "./variety";
+import { MAX_DISLIKED, MAX_LIKED, parseSeen } from "./variety";
 
 // POST /api/recommend 처리 순서
 // - 첫 배포 모양(요청에 emotion·direction 있음): ① 입력 검사 → ② 요청 제한 → ③ 추천
@@ -78,7 +78,8 @@ function parseRequest(raw: unknown): Parsed | null {
     // seen(최근 추천받은 영화)·disliked(싫어요 목록)는 선택 칸이라, 틀린 항목은 버리고 요청은 통과시켜요 (variety.ts)
     const seen = parseSeen(r.seen);
     const disliked = parseSeen(r.disliked, MAX_DISLIKED);
-    return { kind: "v1", req: { ...base, my_ott, emotion, direction: r.direction as DirectionId, seen, disliked } };
+    const liked = parseSeen(r.liked, MAX_LIKED); // 본 뒤 '좋아졌어요'라고 한 영화(12/3). 비슷한 영화를 조금 앞세운다
+    return { kind: "v1", req: { ...base, my_ott, emotion, direction: r.direction as DirectionId, seen, disliked, liked } };
   }
 
   if (r.skip_crisis_check !== undefined && typeof r.skip_crisis_check !== "boolean") return null;

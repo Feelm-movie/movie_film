@@ -10,6 +10,9 @@ export const SEEN_KEY = "feelm:seen";
 // 모양(영화 ID와 제목)과 다루는 방법이 seen과 같아서 아래 함수를 같이 쓰고, 최대 편수만 MAX_DISLIKED로 넘긴다.
 // 두 목록은 합치지 않는다: 보관 편수가 다르고(20편·50편), 서버가 싫어요로 뺀 수를 따로 센다.
 export const DISLIKED_KEY = "feelm:disliked";
+// 본 뒤 만족도 카드에서 '좋아졌어요'라고 답한 영화 (추천 요청의 liked 칸, 12/3). 서버가 결이 비슷한 영화를 조금 앞세우고, 그 영화 자체는 뺀다.
+// 모양이 같아서 위 함수를 같이 쓰고, 최대 편수만 MAX_LIKED로 넘긴다
+export const LIKED_KEY = "feelm:liked";
 const TITLE_MAX = 100; // 서버(lib/server/variety.ts)가 받아 주는 제목 길이와 같다
 
 const valid = (s: unknown): s is SeenMovie => {

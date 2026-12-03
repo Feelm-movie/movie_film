@@ -133,6 +133,57 @@ export function rerankByDirection(scored: { m: LocalMovie; score: number }[], di
   scored.splice(0, pool.length, ...pool);
 }
 
+// 본 뒤 '좋아졌어요'라고 한 영화(req.liked)와 결이 비슷한 영화를 조금 앞세운다 (12/3 태오: "다음 추천에 참고할게요"를 실제로 지키기)
+// - 좋았던 영화들의 벡터(줄거리·장르·키워드)를 평균 내 '취향 방향'을 만들고, 위쪽 RERANK_POOL편 각각과 얼마나 가까운지 잰다
+// - 가까운 정도를 400편 안에서 0~1로 펴서 W_LIKED만큼 더한다. 방향(0.5)·문장(0.35)보다 작게 둬서, 지금 마음에 맞는 영화가 먼저다
+// - 좋았던 영화 자체는 후보에서 뺀다(이미 본 영화라 다시 내밀지 않는다)
+const W_LIKED = 0.25;
+let indexById: Map<number, number> | null = null;
+function vecIndex(id: number) {
+  const { movies } = getStore();
+  indexById ??= new Map(movies.map((m, i) => [m.id, i]));
+  return indexById.get(id);
+}
+function likedTaste(liked: { id: number }[]): Float32Array | null {
+  const { q, scales } = getStore();
+  const taste = new Float32Array(DIMS);
+  let n = 0;
+  for (const s of liked) {
+    const i = vecIndex(s.id);
+    if (i === undefined) continue; // 데이터에 없는 영화는 건너뛴다
+    const base = i * DIMS;
+    for (let d = 0; d < DIMS; d++) taste[d] += q[base + d] * scales[i];
+    n++;
+  }
+  if (!n) return null;
+  let len = 0;
+  for (let d = 0; d < DIMS; d++) len += taste[d] * taste[d];
+  len = Math.sqrt(len) || 1;
+  for (let d = 0; d < DIMS; d++) taste[d] /= len;
+  return taste;
+}
+export function boostLiked(scored: { m: LocalMovie; score: number }[], liked: { id: number }[]): void {
+  if (!liked.length) return;
+  const taste = likedTaste(liked);
+  if (!taste) return;
+  const { q, scales } = getStore();
+  const pool = scored.slice(0, RERANK_POOL);
+  const sims = pool.map((s) => {
+    const i = vecIndex(s.m.id);
+    if (i === undefined) return 0;
+    let dot = 0;
+    const base = i * DIMS;
+    for (let d = 0; d < DIMS; d++) dot += taste[d] * q[base + d];
+    return dot * scales[i];
+  });
+  const hi = Math.max(...sims);
+  const lo = Math.min(...sims);
+  const span = hi - lo || 1;
+  pool.forEach((s, k) => (s.score += W_LIKED * ((sims[k] - lo) / span)));
+  pool.sort((a, b) => b.score - a.score);
+  scored.splice(0, pool.length, ...pool);
+}
+
 /**
  * 점수 순 목록을 위에서부터 OTT_BATCH편씩 TMDB에 물어, 고른 OTT에 있는 영화만 SAMPLE_POOL편까지 모은다.
  * 위쪽에 내 OTT 영화가 드물어도(예: 왓챠만 고름) 아래로 내려가며 채운다. 점수 순서는 그대로 지킨다.
@@ -174,8 +225,8 @@ export async function localCandidates(req: RecommendRequest, directionAsk: strin
     return { kind: "fallback", reason: "local-embed" };
   }
 
-  // ③ 모든 영화와 비교. 최근 본·싫어요·이번에 지나간 영화는 뺀다
-  const seen = new Set([...(req.seen ?? []), ...(req.shown ?? [])].map((s) => s.id));
+  // ③ 모든 영화와 비교. 최근 본·싫어요·이번에 지나간 영화와, 본 뒤 좋았다고 한 영화(이미 본 영화)는 뺀다
+  const seen = new Set([...(req.seen ?? []), ...(req.shown ?? []), ...(req.liked ?? [])].map((s) => s.id));
   const disliked = new Set((req.disliked ?? []).map((s) => s.id));
   const harsh = TENDER.includes(req.emotion) && req.direction !== "cry" ? HARSH_FOR_TENDER : [];
   const scored: { m: LocalMovie; score: number }[] = [];
@@ -198,6 +249,7 @@ export async function localCandidates(req: RecommendRequest, directionAsk: strin
     ? scored.filter((s) => map[String(s.m.id)]?.some((o) => req.my_ott.includes(o)) || (wantCoupang && coupangOf(s.m.id) !== null))
     : scored;
   rerankByDirection(pool, req.direction);
+  boostLiked(pool, req.liked ?? []);
   // 싫어요 때문에 위쪽에서 빠진 수(GA excluded_count)를 센 뒤 뺀다
   const excludedCount = pool.slice(0, SAMPLE_POOL).filter((s) => disliked.has(s.m.id)).length;
   const ranked = pool.filter((s) => !disliked.has(s.m.id));
@@ -236,6 +288,7 @@ export async function localCandidates(req: RecommendRequest, directionAsk: strin
         situation: split.failed ? null : split.situation,
         emotion: req.emotion,
         directionAsk,
+        liked: (req.liked ?? []).map((s) => s.title),
         movies: shown.map((m) => ({
           title: m.title,
           year: m.year,
