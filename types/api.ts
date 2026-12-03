@@ -9,7 +9,7 @@
 // 서버는 오류일 때도 항상 JSON `{ ok: false, error }`를 보냄. 화면은 HTTP 상태가 아니라 이 값으로 판단 (D2).
 export type ApiError =
   | 'invalid_input'    // 빈 입력·300자 초과 (400)
-  | 'rate_limited'     // IP당 분당 20회·하루 100회 초과 (429)
+  | 'rate_limited'     // IP당 분당 20회·기기당 하루 30회·IP당 하루 150회 중 하나 초과 (429). 감정 읽기와 추천은 따로 센다
   | 'daily_cap'        // 서비스 전체 하루 상한 (429)
   | 'budget_exhausted' // OpenAI 충전금 소진 (503)
   | 'timeout'          // 서버 15초 초과 (504)
@@ -17,6 +17,13 @@ export type ApiError =
   | 'no_provider';     // 국내 OTT에 볼 수 있는 곳이 없음 (200)
 
 export type ErrorResponse = { ok: false; error: ApiError };
+
+// ── 기기 키 (12/3) ─────────────────────────────────────────
+// 화면이 브라우저마다 한 번 만든 무작위 값(lib/client/device.ts)을 모든 API 요청 머리글에 붙인다. 개인정보는 없다.
+// 서버는 감정·추천 호출 제한을 "기기당 하루 30번 + IP당 하루 150번"으로 센다(같은 와이파이의 여러 사람이 한도를 나눠 쓰지 않게).
+// 앱인토스에서는 나중에 이 자리에 사용자 식별키(anonKey)를 넣는다.
+export const DEVICE_HEADER = "x-feelm-device";
+export const DEVICE_PATTERN = /^[A-Za-z0-9_-]{8,64}$/;
 
 // ── OTT ID (B2: 영어 ID로 주고받음, TMDB 숫자와 바꾸는 표는 서버가 가짐) ──
 export type OttId = 'netflix' | 'tving' | 'coupang' | 'disney' | 'wavve' | 'watcha';

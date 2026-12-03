@@ -10,6 +10,9 @@ import {
   type ReportResponse,
 } from "@/types/api";
 import { judgeComment } from "./commentFilter";
+import { bump, db, hashIp, kstDate } from "./counters";
+
+export { hashIp }; // 테스트와 예전 호출이 여기서 가져간다
 
 // 한줄평 읽기·남기기·신고 (docs/designs/comments-v1.md). 표는 새 DB의 movie_comments(supabase/v2/002_comments.sql).
 // - 읽기: 추천할 때 추천작과 후보의 보이는 글을 한 번에 읽는다. 어떤 실패에도 추천은 그대로 나가야 해서 오류를 던지지 않고 undefined(칸 숨김).
@@ -26,12 +29,6 @@ export const LIMITS = {
 };
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MONTH_MS = 30 * DAY_MS;
-
-function db() {
-  const url = process.env.SUPABASE_URL?.replace(/\/+$/, ""); // 끝에 "/"를 붙여 입력해도 주소가 깨지지 않게
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  return url && key ? { url, key } : null;
-}
 
 // ── 읽기 ─────────────────────────────────────────────────
 
@@ -87,39 +84,6 @@ function cleanRow(r: Record<string, unknown>): MovieComment | null {
   if (body.length < 2 || body.length > 40) return null;
   if (r.mood !== "bad" && r.mood !== "okay" && r.mood !== "good") return null;
   return { id: r.id, body, mood: r.mood };
-}
-
-// ── 횟수 세기 ─────────────────────────────────────────────
-
-/** IP를 바꾼 값. 같은 IP라도 소금(IP_HASH_SALT)이 없으면 되돌려 알아낼 수 없다. 소금이 없으면 서버 비밀 키를 소금으로 쓴다 */
-export function hashIp(ip: string, extra = ""): string {
-  const salt = process.env.IP_HASH_SALT || process.env.SUPABASE_SERVICE_ROLE_KEY || "";
-  return createHash("sha256").update(`${salt}:${extra}:${ip}`).digest("hex").slice(0, 16);
-}
-
-function kstDate(now: Date): string {
-  return new Date(now.getTime() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
-}
-
-/** 여러 칸을 한 번에 1씩 올리고 올린 뒤의 값을 돌려준다. 실패하면 null */
-async function bump(conn: { url: string; key: string }, buckets: [string, Date][]): Promise<number[] | null> {
-  try {
-    const res = await fetch(`${conn.url}/rest/v1/rpc/increment_counters`, {
-      method: "POST",
-      headers: { apikey: conn.key, "content-type": "application/json" },
-      body: JSON.stringify({ p_buckets: buckets.map((b) => b[0]), p_expires_at: buckets.map((b) => b[1].toISOString()) }),
-      signal: AbortSignal.timeout(WRITE_TIMEOUT_MS),
-    });
-    if (!res.ok) {
-      console.warn("comment count failed: http", res.status);
-      return null;
-    }
-    const counts: unknown = await res.json();
-    return Array.isArray(counts) && counts.length === buckets.length ? counts.map(Number) : null;
-  } catch (e) {
-    console.warn("comment count failed:", e instanceof Error ? e.name : "unknown");
-    return null;
-  }
 }
 
 // ── 남기기 ───────────────────────────────────────────────

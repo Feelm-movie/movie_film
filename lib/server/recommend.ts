@@ -89,6 +89,7 @@ function parseRequest(raw: unknown): Parsed | null {
 export async function handleRecommend(
   raw: unknown,
   ip: string,
+  device?: string | null,
 ): Promise<HandlerResult<RecommendResponse> | HandlerResult<RecommendResponseV0>> {
   const startedAt = Date.now();
 
@@ -104,7 +105,7 @@ export async function handleRecommend(
     }
   }
 
-  if (isRateLimited(ip)) return fail("rate_limited");
+  if (await isRateLimited("recommend", ip, device)) return fail("rate_limited");
 
   const mockError = mockErrorFor(parsed.req.text);
   if (mockError) return fail(mockError);

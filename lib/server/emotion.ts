@@ -14,7 +14,7 @@ import { fail, parseText, type HandlerResult } from "./recommend";
 // AI가 4초 안에 못 읽거나 오류가 나면 오류 대신 emotion: null을 보내요(화면이 감정 목록 칩을 보여 줌).
 // 그래서 이 API가 보내는 오류는 invalid_input·rate_limited·budget_exhausted뿐이에요.
 
-export async function handleEmotion(raw: unknown, ip: string): Promise<HandlerResult<EmotionResponse>> {
+export async function handleEmotion(raw: unknown, ip: string, device?: string | null): Promise<HandlerResult<EmotionResponse>> {
   if (typeof raw !== "object" || raw === null) return fail("invalid_input");
   const r = raw as Record<string, unknown>;
   const base = parseText(r);
@@ -27,7 +27,7 @@ export async function handleEmotion(raw: unknown, ip: string): Promise<HandlerRe
   }
 
   // 감정 읽기와 추천은 횟수를 따로 세요. 같이 세면 추천 한 번에 2회씩 써서 하루 50번만 추천받게 돼요.
-  if (isRateLimited(`emotion:${ip}`)) return fail("rate_limited");
+  if (await isRateLimited("emotion", ip, device)) return fail("rate_limited");
 
   const mockError = mockErrorFor(base.text);
   if (mockError === "rate_limited" || mockError === "budget_exhausted") return fail(mockError);
