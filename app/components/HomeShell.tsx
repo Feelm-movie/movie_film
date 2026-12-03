@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { flushSync } from "react-dom";
 import { ArrowRight, CircleAlert, RotateCw } from "lucide-react";
 import { EMOTION_DIRECTIONS, MAX_DISLIKED, MAX_SHOWN, type DirectionId, type EmotionId, type OttId, type Provider, type RecommendSuccess, type Reject, type SeenMovie } from "@/types/api";
@@ -10,7 +10,9 @@ import { MY_OTT_KEY, ottValue, setMyOttProperty, track } from "@/lib/client/anal
 import { nextRecIndex } from "@/lib/client/recIndex";
 import { DISLIKED_KEY, SEEN_KEY, addSeen, cleanSeen } from "@/lib/client/seen";
 import { useStored } from "@/lib/client/storage";
+import { REVIEW_ASKED_KEY, WATCHED_KEY, addAsked, addWatched, cleanAsked, cleanWatched, dueReview, type Watched } from "@/lib/client/watched";
 import FaceIcon from "./FaceIcon";
+import ReviewCard, { type AfterMood } from "./ReviewCard";
 import FirstAsk, { softRise } from "./FirstAsk";
 import InfoTip from "./InfoTip";
 import Orb, { type OrbState } from "./Orb";
@@ -163,6 +165,36 @@ export default function HomeShell() {
   useEffect(() => {
     disliked.current = cleanSeen(storedDisliked, MAX_DISLIKED);
   }, [storedDisliked]);
+  // 본 뒤 만족도 카드 (lib/client/watched.ts). '보러 가기'를 누른 영화와 이미 물어본 영화를 기억한다
+  const [storedWatched, saveWatched, watchedReady] = useStored<unknown>(WATCHED_KEY, null);
+  const [storedAsked, saveAsked] = useStored<unknown>(REVIEW_ASKED_KEY, null);
+  // 이번 방문에서 물을 영화. 저장소를 읽은 직후 한 번만 정한다(이번 방문 중에 누른 영화를 곧바로 묻지 않게, 그리고 시각 계산이 화면을 그릴 때마다 달라지지 않게)
+  const [review, setReview] = useState<Watched | null>(null);
+  const reviewChecked = useRef(false);
+  useEffect(() => {
+    if (!watchedReady || reviewChecked.current) return;
+    reviewChecked.current = true;
+    const due = dueReview(cleanWatched(storedWatched), cleanAsked(storedAsked), Date.now());
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- 브라우저 저장소와 지금 시각은 브라우저에서만 알 수 있다
+    if (due) setReview(due);
+  }, [watchedReady, storedWatched, storedAsked]);
+  const closeReview = useCallback(() => {
+    if (review) saveAsked(addAsked(cleanAsked(storedAsked), review.id));
+    setReview(null);
+  }, [review, storedAsked, saveAsked]);
+  const reviewShown = useCallback(() => {
+    if (review) track("review_prompt_shown", { movie_id: review.id });
+  }, [review]);
+  const answerReview = (mood: AfterMood) => {
+    if (!review) return;
+    track("review_submit", { after_mood: mood, movie_id: review.id });
+    // 별로였다면 싫어요와 같이 다음 추천부터 뺀다
+    if (mood === "bad") {
+      disliked.current = addSeen(disliked.current, { id: review.id, title: review.title }, MAX_DISLIKED);
+      saveDisliked(disliked.current);
+    }
+    closeReview();
+  };
   // 같은 문장으로 추천받는 동안 화면에 지나간 영화: 추천 1편 + 고민했던 후보(rejects), 최근 것부터 최대 MAX_SHOWN편 (추천 요청의 shown 칸).
   // 서버가 이 영화들을 빼고 고르고, 더 고를 영화가 없으면 no_more로 답한다.
   // 저장하지 않는다: 이 문장 동안만 들고 있다가 새 문장을 보내거나 처음으로 돌아가면 비운다. 새로고침해도 사라진다
@@ -558,6 +590,9 @@ export default function HomeShell() {
       rec_index: recIndex.current,
     });
     clicked.current.add(id);
+    // 본 뒤 만족도 카드용으로 기억한다(3시간 뒤 다시 오면 묻는다)
+    const m = viewOf(result, swapId).movie;
+    saveWatched(addWatched(cleanWatched(storedWatched), { id: m.id, title: m.title, poster: m.poster_path ?? null, at: Date.now() }));
   };
 
   // 좋아요·싫어요. GA로 보내고, 싫어요한 영화는 브라우저에 기억해 다음 추천 요청부터 뺀다(좋아요는 기억하지 않는다).
@@ -686,13 +721,15 @@ export default function HomeShell() {
               </p>
 
               {/* 글을 쓰지 않아도 되는 가장 쉬운 길. 누르면 그 문장이 바로 보내진다 */}
-              {/* 웹(1024px~, 11/27 시안): 칩 묶음 폭을 좁혀 3개 + 2개 두 줄로 가운데 모은다. 폰은 그대로다.
-                  시안 값은 414px인데, Pretendard가 깔리지 않은 컴퓨터에서는 글자가 조금 넓어 첫 줄 세 개가 415px이 되어 2 + 2 + 1로 깨진다.
-                  그래서 여유를 둬 440px로 잡는다. 네 번째 칩까지 들어가려면 520px이 넘어야 해서 3 + 2는 그대로 유지된다.
+              {/* 웹(1024px~): 칩은 언제나 위 3개 + 아래 2개, 가운데 정렬(11/27 시안, 12/3 태오). 폰은 그대로다.
+                  전에는 묶음 폭(440px)으로 맞췄는데 글꼴·화면에 따라 4 + 1이나 2 + 2 + 1로 깨져서, 세 번째 칩 뒤에서 줄을 강제로 바꾼다.
                   안내 문장과의 사이는 높이가 넉넉하면 54px (11/27 저녁 시안 "입력 · 펼침 · 1440"). 값은 home.css의 --home-gap-*에 있다 */}
-              <ul aria-label={copy.input.chipsLabel} className="mt-6 flex flex-wrap justify-center gap-2 px-4 lg:mx-auto lg:mt-(--home-gap-chips) lg:w-full lg:max-w-[440px] lg:px-0">
+              {/* 줄 바꿈용 빈 칸이 줄 사이 간격을 두 배로 만들지 않게, 웹에서는 줄 간격을 gap 대신 칩의 위아래 여백(4px씩 = 8px)으로 준다 */}
+              <ul aria-label={copy.input.chipsLabel} className="mt-6 flex flex-wrap justify-center gap-2 px-4 lg:mx-auto lg:mt-(--home-gap-chips) lg:w-full lg:gap-y-0 lg:px-0">
                 {copy.chips.map((c, i) => (
-                  <li key={c.id} className="home-rise" style={riseAt(2, 0.12 + i * 0.04)}>
+                  <Fragment key={c.id}>
+                  {i === 3 && <li aria-hidden className="hidden h-0 basis-full lg:block" />}
+                  <li className="home-rise lg:my-1" style={riseAt(2, 0.12 + i * 0.04)}>
                     <button
                       type="button"
                       onClick={() => {
@@ -704,8 +741,12 @@ export default function HomeShell() {
                       {c.label}
                     </button>
                   </li>
+                  </Fragment>
                 ))}
               </ul>
+
+              {/* 본 뒤 만족도 카드: '보러 가기'를 누르고 3시간 넘게 지나 다시 왔을 때 한 번 (12/3 태오) */}
+              {review && <ReviewCard key={review.id} movie={review} onShown={reviewShown} onAnswer={answerReview} onClose={closeReview} />}
 
               {/* 폰에서는 입력창이 화면 아래에 붙고, 넓은 화면에서는 칩 바로 아래에 온다 */}
               {/* 웹: 높이가 넉넉하면 칩 아래 36px에 내 OTT 줄, 그 아래 28px에 입력창이 온다 (11/27 저녁 시안). 낮은 화면은 16px · 8px, 폰은 그대로다 */}

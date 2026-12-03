@@ -89,6 +89,21 @@ export const copy = {
     openForm: "구글폼에서 남기기",
     close: "닫기",
   },
+  // 본 뒤 만족도 카드 (12/3 태오): '보러 가기'를 누르고 3시간 넘게 지나 다시 오면 첫 화면에 한 번 뜬다
+  review: {
+    label: "지난번 추천 영화",
+    question: "보고 나서 기분은 어땠어요?",
+    // GA review_submit의 after_mood 값과 짝: bad · okay · good · not_yet
+    choices: [
+      { mood: "bad", label: "별로였어요" },
+      { mood: "okay", label: "그저 그랬어요" },
+      { mood: "good", label: "좋아졌어요" },
+    ],
+    notYet: "아직 안 봤어요",
+    thanks: "알려 주셔서 고마워요. 다음 추천에 참고할게요.",
+    thanksBad: "아쉬웠군요. 이 영화는 다음 추천에서 뺄게요.",
+    close: "닫기",
+  },
   // 감정 방향 한 번 묻기 (임시 문구. v1 시안에서 가져옴)
   direction: {
     lead: "지금 마음이", // 뒤에 feel이 붙는다: "지금 마음이 지쳐 있군요"
