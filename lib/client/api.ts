@@ -6,6 +6,9 @@ import type { ApiError, EmotionRequest, EmotionResponse, RecommendError, Recomme
 // 화면은 20초가 지나면 스스로 끊는다 (서버 15초 + 여유). 사용자가 끝없이 기다리지 않게 하려는 것
 const CLIENT_TIMEOUT_MS = 20_000;
 
+// 서버 주소. 웹(Vercel)은 같은 주소라 비워 두고, 토스용 정적 빌드는 Vercel 주소를 넣는다 (예: https://moviefilm-kappa.vercel.app)
+const API_BASE = process.env.NEXT_PUBLIC_API_BASE ?? "";
+
 /** 서버 응답을 못 받았을 때(연결 끊김·JSON이 아님·20초 초과) 화면이 쓰는 값. "다시 시도" 화면으로 간다. */
 export type ClientError = ApiError | "network";
 /** 추천 요청의 실패 값. 추천에만 있는 no_more(보여 줄 영화를 다 보여 줌)가 더 있다. 오류가 아니라 안내로 이어진다. */
@@ -16,7 +19,7 @@ export type RecommendResult = Exclude<RecommendResponse, { ok: false }> | Failed
 
 /** 서버 미리 깨우기. 첫 화면이 열릴 때 1번 부르고, 응답은 기다리지 않는다. */
 export function warm() {
-  void fetch("/api/warm").catch(() => {});
+  void fetch(`${API_BASE}/api/warm`).catch(() => {});
 }
 
 // 실패해도 예외를 던지지 않고 항상 `{ ok: false, error }` 모양으로 돌려준다
@@ -24,7 +27,7 @@ async function post<T extends { ok: boolean }>(url: string, body: unknown): Prom
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), CLIENT_TIMEOUT_MS);
   try {
-    const res = await fetch(url, {
+    const res = await fetch(`${API_BASE}${url}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
