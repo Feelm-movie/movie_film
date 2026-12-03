@@ -1,3 +1,5 @@
+import { DEVICE_HEADER } from "@/types/api";
+import { deviceId } from "./device";
 import type { ApiError, CommentError, CommentRequest, CommentResponse, ReportRequest, ReportResponse, EmotionRequest, EmotionResponse, RecommendError, RecommendRequest, RecommendResponse } from "@/types/api";
 
 // 화면이 서버와 대화하는 함수들. 화면은 app/api/를 통해서만 서버와 대화한다 (모양의 원본은 types/api.ts).
@@ -29,7 +31,7 @@ async function post<T extends { ok: boolean }>(url: string, body: unknown): Prom
   try {
     const res = await fetch(`${API_BASE}${url}`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", [DEVICE_HEADER]: deviceId() },
       body: JSON.stringify(body),
       signal: controller.signal,
     });

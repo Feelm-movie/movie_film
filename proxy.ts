@@ -16,7 +16,7 @@ export function proxy(request: NextRequest) {
   const headers = {
     "Access-Control-Allow-Origin": origin,
     "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type",
+    "Access-Control-Allow-Headers": "Content-Type, x-feelm-device", // x-feelm-device = 기기 키(types/api.ts DEVICE_HEADER)
     "Access-Control-Max-Age": "86400",
     Vary: "Origin",
   };
