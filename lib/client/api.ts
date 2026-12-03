@@ -1,4 +1,4 @@
-import type { ApiError, EmotionRequest, EmotionResponse, RecommendError, RecommendRequest, RecommendResponse } from "@/types/api";
+import type { ApiError, CommentError, CommentRequest, CommentResponse, ReportRequest, ReportResponse, EmotionRequest, EmotionResponse, RecommendError, RecommendRequest, RecommendResponse } from "@/types/api";
 
 // 화면이 서버와 대화하는 함수들. 화면은 app/api/를 통해서만 서버와 대화한다 (모양의 원본은 types/api.ts).
 // 흐름: 한 줄 입력 → ① 감정 읽기(/api/emotion) → 화면이 방향 칩을 보여 줌 → ② 추천(/api/recommend, 감정·방향을 붙여서)
@@ -52,4 +52,16 @@ export function requestEmotion(body: EmotionRequest): Promise<EmotionResult> {
 /** ② 추천. 감정과 방향을 붙여 보낸다. */
 export function requestRecommend(body: RecommendRequest): Promise<RecommendResult> {
   return post<RecommendResponse>("/api/recommend", body) as Promise<RecommendResult>;
+}
+
+export type CommentResult = Exclude<CommentResponse, { ok: false }> | { ok: false; error: CommentError | "network" };
+
+/** 한줄평 남기기. 거르기에 걸리면 status: "held"(숨겨 두고 확인), 거절이면 error */
+export function sendComment(body: CommentRequest): Promise<CommentResult> {
+  return post<CommentResponse>("/api/comments", body) as Promise<CommentResult>;
+}
+
+/** 한줄평 신고. 결과를 기다리지 않아도 된다(화면은 누르는 즉시 그 줄을 숨긴다) */
+export function sendReport(body: ReportRequest) {
+  void post<ReportResponse>("/api/comments/report", body);
 }

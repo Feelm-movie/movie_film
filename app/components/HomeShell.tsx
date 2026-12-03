@@ -3,9 +3,9 @@
 import { Fragment, useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { flushSync } from "react-dom";
 import { ArrowRight, CircleAlert, RotateCw } from "lucide-react";
-import { EMOTION_DIRECTIONS, MAX_DISLIKED, MAX_LIKED, MAX_SHOWN, type DirectionId, type EmotionId, type OttId, type Provider, type RecommendSuccess, type Reject, type SeenMovie } from "@/types/api";
+import { EMOTION_DIRECTIONS, MAX_DISLIKED, type CommentMood, MAX_LIKED, MAX_SHOWN, type DirectionId, type EmotionId, type OttId, type Provider, type RecommendSuccess, type Reject, type ReportReason, type SeenMovie } from "@/types/api";
 import { copy } from "@/content/copy";
-import { requestEmotion, requestRecommend, warm, type ClientError } from "@/lib/client/api";
+import { requestEmotion, requestRecommend, sendComment, sendReport, warm, type ClientError } from "@/lib/client/api";
 import { MY_OTT_KEY, ottValue, setMyOttProperty, track } from "@/lib/client/analytics";
 import { nextRecIndex } from "@/lib/client/recIndex";
 import { DISLIKED_KEY, LIKED_KEY, SEEN_KEY, addSeen, cleanSeen } from "@/lib/client/seen";
@@ -204,6 +204,17 @@ export default function HomeShell() {
       saveLiked(liked.current);
     }
     closeReview();
+  };
+  // 한줄평 남기기 (docs/designs/comments-v1.md). GA에는 결과만 보내고 글 내용은 보내지 않는다
+  const commentReview = async (mood: CommentMood, body: string) => {
+    const r = await sendComment({ movie_id: review!.id, mood, body });
+    track("review_comment_submit", { movie_id: review!.id, after_mood: mood, result: r.ok ? r.status : "rejected" });
+    return r;
+  };
+  // 한줄평 신고. 누르는 즉시 그 줄은 화면에서 숨긴다(Result). 응답은 기다리지 않는다
+  const reportComment = (commentId: number, movieId: number, reason: ReportReason) => {
+    sendReport({ comment_id: commentId, reason });
+    track("comment_report", { movie_id: movieId, reason });
   };
   // 같은 문장으로 추천받는 동안 화면에 지나간 영화: 추천 1편 + 고민했던 후보(rejects), 최근 것부터 최대 MAX_SHOWN편 (추천 요청의 shown 칸).
   // 서버가 이 영화들을 빼고 고르고, 더 고를 영화가 없으면 no_more로 답한다.
@@ -764,7 +775,7 @@ export default function HomeShell() {
               </ul>
 
               {/* 본 뒤 만족도 카드: '보러 가기'를 누르고 3시간 넘게 지나 다시 왔을 때 한 번 (12/3 태오) */}
-              {review && <ReviewCard key={review.id} movie={review} onShown={reviewShown} onAnswer={answerReview} onClose={closeReview} />}
+              {review && <ReviewCard key={review.id} movie={review} onShown={reviewShown} onAnswer={answerReview} onComment={commentReview} onClose={closeReview} />}
 
               {/* 폰에서는 입력창이 화면 아래에 붙고, 넓은 화면에서는 칩 바로 아래에 온다 */}
               {/* 웹: 높이가 넉넉하면 칩 아래 36px에 내 OTT 줄, 그 아래 28px에 입력창이 온다 (11/27 저녁 시안). 낮은 화면은 16px · 8px, 폰은 그대로다 */}
@@ -1035,6 +1046,7 @@ export default function HomeShell() {
               onSwap={swapPick}
               onExpand={expandCandidates}
               onOpinion={giveOpinion}
+              onReport={reportComment}
             />
           )}
         </div>

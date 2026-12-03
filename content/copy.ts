@@ -105,6 +105,25 @@ export const copy = {
     thanksGood: "다행이에요. 다음엔 이 영화와 결이 비슷한 쪽으로 골라 볼게요.",
     thanksBad: "아쉬웠군요. 이 영화는 다음 추천에서 뺄게요.",
     close: "닫기",
+    // 한줄평 (12/3, docs/designs/comments-v1.md): 표정을 고르면 펼쳐진다. 아직 안 봤어요에는 열지 않는다
+    commentLabel: "한 줄로 남겨 주세요 (선택)",
+    commentPlaceholder: "예) 끝나고 여운이 오래 남아요",
+    commentNotice: "남긴 글은 이 영화를 추천받은 다른 사람에게 보여요.",
+    commentSend: "남기기",
+    commentSending: "보내는 중…",
+    commentSkip: "건너뛰기",
+    commentShown: "남겨 주셔서 고마워요. 다른 분들께 보여 드릴게요.",
+    commentHeld: "고마워요. 확인한 뒤에 올라가요.",
+    // 서버 거절(CommentError)마다 칸 아래에 띄운다
+    commentError: {
+      too_short: "두 글자 이상 써 주세요.",
+      too_long: "40자 안으로 줄여 주세요.",
+      not_allowed: "링크나 연락처는 남길 수 없어요.",
+      rate_limited: "오늘은 더 남길 수 없어요. 건너뛰어 주세요.",
+      unavailable: "지금은 남길 수 없어요. 건너뛰어 주세요.",
+      invalid_input: "보내지 못했어요. 다시 눌러 주세요.",
+      network: "보내지 못했어요. 다시 눌러 주세요.",
+    },
   },
   // 감정 방향 한 번 묻기 (임시 문구. v1 시안에서 가져옴)
   direction: {
@@ -161,10 +180,33 @@ export const copy = {
     runtimeUnit: "분",
     reason: "고른 이유",
     overview: "줄거리",
-    // 관객 반응 칸 (PRD 1.10.6, 태오님 확정 문구 2026-11-27, 태오님 허락을 받고 민주가 적음).
-    // 유튜브 리뷰 댓글을 AI가 요약한 문장이라, 제목 옆 ⓘ 아이콘의 말풍선으로 밝힌다 (v1 시안, 태오님 허락을 받고 민주가 고침 2026-11-28)
+    // 한줄평 칸 (12/3 태오, docs/designs/comments-v1.md). 누가 쓴 글인지 제목 옆 ⓘ 아이콘의 말풍선으로 밝힌다
     audienceTitle: "먼저 본 사람들",
-    audienceSource: "관객 반응을 AI가 요약했어요",
+    audienceSource: "feelm에서 이 영화를 보고 온 사람들이 남긴 글이에요",
+    // 아직 한 줄도 없을 때. 칸을 숨기지 않고 채울 길을 알려 준다
+    audienceEmpty: "아직 남긴 사람이 없어요. 보고 나서 첫 한줄평을 남겨 주세요.",
+    // 표정 이름(화면 읽기 프로그램용). 만족도 카드의 choices와 같은 말
+    audienceMood: { bad: "별로였어요", okay: "그저 그랬어요", good: "좋아졌어요" },
+    // 제목 옆 전체 인원: "먼저 본 사람들 · 12명"
+    audienceCount: (n: number) => `${n}명`,
+    // 표정별 인원 줄을 화면 읽기 프로그램이 읽는 문장: "좋아졌어요 8명, 그저 그랬어요 3명, 별로였어요 1명"
+    audienceBreakdown: (parts: { label: string; n: number }[]) => parts.map((p) => `${p.label} ${p.n}명`).join(", "),
+    report: "신고",
+    // 신고 창 (12/3 태오). 의견이 다른 글은 신고 대상이 아니라는 걸 먼저 알리고, 규칙 위반 4가지 중에서만 고르게 한다
+    reportDialog: {
+      title: "이 한줄평을 신고할까요?",
+      notice: "생각이 다른 글은 신고할 수 없어요. 아래에 해당할 때만 골라 주세요.",
+      reasonsLabel: "신고 사유",
+      reasons: {
+        spoiler: "결말·반전을 말해요",
+        abuse: "욕설·비하가 있어요",
+        ad: "광고·연락처가 있어요",
+        offtopic: "이 영화와 상관없는 글이에요",
+      },
+      submit: "신고하기",
+      cancel: "취소",
+    },
+    reported: "신고했어요. 확인해 볼게요.",
     yearSuffix: "년 개봉",
     retry: "다른 영화 추천", // 같은 감정·방향으로 다시 추천받는다 (GA retry_click)
     opinion: "서비스 의견 남기기", // 누르면 아래 opinion 팝업이 열린다

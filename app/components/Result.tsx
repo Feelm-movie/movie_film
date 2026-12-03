@@ -2,13 +2,15 @@
 
 import { useEffect, useRef, useState, type CSSProperties, type MouseEvent } from "react";
 import { Ban, ChevronDown, ChevronRight, MessageCircle, RefreshCw, Star, ThumbsUp } from "lucide-react";
-import type { Provider, RecommendSuccess } from "@/types/api";
+import type { CommentMood, MovieComment, Provider, RecommendSuccess, ReportReason } from "@/types/api";
 import { copy } from "@/content/copy";
 import { tmdbImage } from "@/lib/client/tmdb";
 import FeelCard from "./FeelCard";
 import InfoTip from "./InfoTip";
+import { MoodFace } from "./ReviewCard";
 import OpinionDialog, { OpinionFields } from "./OpinionDialog";
 import Orb from "./Orb";
+import ReportDialog from "./ReportDialog";
 import WatchRow from "./WatchRow";
 
 type Props = {
@@ -27,6 +29,8 @@ type Props = {
   onExpand?: () => void;
   /** "의견 남기기"를 눌렀을 때 (GA opinion_click) */
   onOpinion: () => void;
+  /** 한줄평 신고 (GA comment_report). 신고 창에서 사유를 골라 보내면 화면은 그 줄을 바로 숨긴다 */
+  onReport?: (commentId: number, movieId: number, reason: ReportReason) => void;
 };
 
 export type Feedback = "like" | "dislike";
@@ -59,7 +63,7 @@ function formatVotes(n: number) {
 // 평점·상영시간은 없을 수 있다. 없으면 그 자리만 빠지고 배치는 그대로다.
 // 그 아래: 고민했던 후보(접어 둠) → 좋아요·싫어요.
 // 관객 반응("먼저 본 사람들")은 서버가 줄 때만(1~3줄) 줄거리 아래에 나온다. 없으면 칸 전체가 빠진다 (PRD 1.10.6).
-export default function Result({ result, hasMyOtt, onGo, onRetry, onFeedback, considered = [], onSwap, onExpand, onOpinion }: Props) {
+export default function Result({ result, hasMyOtt, onGo, onRetry, onFeedback, considered = [], onSwap, onExpand, onOpinion, onReport }: Props) {
   const [open, setOpen] = useState(false);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
   // 서비스 의견 남기기 (v1 시안): 폰과 좁은 화면은 아래에서 시트가 올라오고, 넓은 화면(1024px~)은 버튼 자리에서 폼이 펼쳐진다
@@ -70,7 +74,6 @@ export default function Result({ result, hasMyOtt, onGo, onRetry, onFeedback, co
   const opinionSection = useRef<HTMLElement>(null);
   const inlineUsed = useRef(false);
   const m = result.movie;
-  const notes = m.audience_notes ?? [];
 
   const openOpinion = (e: MouseEvent<HTMLButtonElement>) => {
     onOpinion();
@@ -191,28 +194,9 @@ export default function Result({ result, hasMyOtt, onGo, onRetry, onFeedback, co
             </dt>
             <dd className="mt-1 text-ink-muted">{m.overview}</dd>
           </div>
-          {/* 관객 반응: 유튜브 리뷰 댓글을 AI가 미리 요약한 문장. 지어낸 후기처럼 보이지 않게, 값이 없으면 제목과 ⓘ 아이콘까지 그리지 않는다.
-              보여 주기만 하는 칸이라 GA 이벤트는 없다 */}
-          {notes.length > 0 && (
-            <div>
-              {/* "AI가 요약했다"는 안내는 제목 옆 ⓘ 아이콘의 말풍선에 있다 (v1 시안. 전에는 칸 맨 아래에 작은 글자로 있었다) */}
-              <dt className="flex items-center gap-1.5 text-xs font-medium text-amber-soft">
-                <span>{copy.result.audienceTitle}</span>
-                <InfoTip text={copy.result.audienceSource} />
-              </dt>
-              <dd className="mt-1 text-ink-muted">
-                <ul className="flex flex-col gap-1">
-                  {notes.map((note, i) => (
-                    // 점은 첫 줄 가운데 높이에 고정한다. 글이 두 줄로 넘어가도 둘째 줄이 점 아래로 들어가지 않고 글끼리 맞춰진다
-                    <li key={i} className="flex gap-2">
-                      <span aria-hidden className="mt-[9px] size-1 shrink-0 rounded-full bg-ink-muted" />
-                      <span className="min-w-0">{note}</span>
-                    </li>
-                  ))}
-                </ul>
-              </dd>
-            </div>
-          )}
+          {/* 한줄평 (12/3, docs/designs/comments-v1.md): feelm에서 보고 온 사람이 만족도 카드에서 남긴 글.
+              아직 없으면 칸을 숨기지 않고 첫 한줄평 안내를 보여 준다. 서버가 칸을 안 주면(DB 오류·늦음) 칸 전체를 숨긴다 */}
+          {m.comments && <Comments movieId={m.id} comments={m.comments} counts={m.comment_counts} onReport={onReport} />}
         </dl>
 
         {/* 고민했던 후보: 펼치면 후보마다 제목·뺀 이유와 함께 포스터·소개가 바로 보인다(하나씩 다시 눌러 펼치지 않는다, 태오 시안 11/30).
@@ -372,6 +356,90 @@ export default function Result({ result, hasMyOtt, onGo, onRetry, onFeedback, co
           <span lang="en">{copy.result.tmdbNotice}</span>
         </p>
       </div>
+    </div>
+  );
+}
+
+// 한줄평 칸. 줄마다 쓴 사람이 고른 표정과 신고 버튼이 붙는다.
+// 신고: 누르면 신고 창(ReportDialog)이 올라오고, 규칙 위반 사유를 골라 보내면 그 줄을 내 화면에서 바로 숨긴다.
+// 의견이 다른 건 신고가 아니라서 사유는 정해진 4개뿐이다 (12/3 태오)
+// 제목 옆에 전체 인원, 그 아래에 표정별 인원을 둔다. 3줄만 보여도 몇 명이 어떻게 느꼈는지 알 수 있게 (12/3 태오)
+function Comments({ movieId, comments, counts, onReport }: { movieId: number; comments: MovieComment[]; counts?: Record<CommentMood, number>; onReport?: (commentId: number, movieId: number, reason: ReportReason) => void }) {
+  const total = counts ? counts.good + counts.okay + counts.bad : 0;
+  const parts = (["good", "okay", "bad"] as const).map((mood) => ({ mood, label: copy.result.audienceMood[mood], n: counts?.[mood] ?? 0 }));
+  const [hidden, setHidden] = useState<number[]>([]);
+  const [reporting, setReporting] = useState<MovieComment | null>(null);
+  const [done, setDone] = useState(false);
+  const list = comments.filter((c) => !hidden.includes(c.id));
+
+  const report = (c: MovieComment, reason: ReportReason) => {
+    setReporting(null);
+    setHidden((h) => [...h, c.id]);
+    setDone(true);
+    onReport?.(c.id, movieId, reason);
+  };
+
+  return (
+    <div>
+      <dt className="flex items-center gap-1.5 text-xs font-medium text-amber-soft">
+        <span>{copy.result.audienceTitle}</span>
+        {total > 0 && (
+          <>
+            {dot}
+            <span className="tabular-nums">{copy.result.audienceCount(total)}</span>
+          </>
+        )}
+        <InfoTip text={copy.result.audienceSource} />
+      </dt>
+      <dd className="mt-1 text-ink-muted">
+        {total > 0 && (
+          // 표정별 인원. 0명인 표정도 자리를 둔다(없어진 게 아니라 아직 없다는 것). 화면 읽기 프로그램은 한 문장으로 읽는다
+          <p
+            role="img"
+            aria-label={copy.result.audienceBreakdown(parts)}
+            className="mb-2 flex items-center gap-3 text-xs tabular-nums"
+          >
+            {parts.map((p) => (
+              <span key={p.mood} className={`flex items-center gap-1 ${p.n === 0 ? "opacity-40" : ""}`}>
+                <span className="text-amber-soft/80">
+                  <MoodFace mood={p.mood} size={14} />
+                </span>
+                {p.n}
+              </span>
+            ))}
+          </p>
+        )}
+        {list.length === 0 ? (
+          <p>{copy.result.audienceEmpty}</p>
+        ) : (
+          <ul className="flex flex-col gap-1">
+            {list.map((c) => (
+              // 표정은 첫 줄 가운데 높이에 고정한다. 글이 두 줄로 넘어가도 둘째 줄이 표정 아래로 들어가지 않고 글끼리 맞춰진다
+              <li key={c.id} className="flex items-start gap-2">
+                <span className="mt-[3px] shrink-0 text-amber-soft/80">
+                  <MoodFace mood={c.mood} size={16} label={copy.result.audienceMood[c.mood]} />
+                </span>
+                <span className="min-w-0 flex-1 pt-px">{c.body}</span>
+                {onReport && (
+                  // 글자는 작게 두되 누르는 곳은 44px. 위아래로 넘치는 만큼 음수 여백으로 줄 간격을 지킨다
+                  <button
+                    type="button"
+                    aria-haspopup="dialog"
+                    onClick={() => setReporting(c)}
+                    className="home-press -my-3 -mr-2 grid min-h-11 min-w-11 shrink-0 cursor-pointer place-items-center rounded-full px-2 text-xs text-ink-muted/70 underline-offset-4 hover:text-ink hover:underline"
+                  >
+                    {copy.result.report}
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+        <p role="status" className={done ? "mt-2 text-xs" : "sr-only"}>
+          {done ? copy.result.reported : ""}
+        </p>
+        {onReport && <ReportDialog comment={reporting} onClose={() => setReporting(null)} onSubmit={report} />}
+      </dd>
     </div>
   );
 }

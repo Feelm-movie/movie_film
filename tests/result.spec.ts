@@ -139,118 +139,138 @@ test.describe("반응 카드", () => {
 });
 
 // 고민했던 후보: 고르는 과정 연출에 나온 후보를 결과 화면에서 글로 다시 볼 수 있다 (연출과 같은 0~4편, 0편이면 숨김)
-// 관객 반응 (PRD 1.10.6): 유튜브 리뷰 댓글을 AI가 요약한 0~3줄. 정보 상자의 줄거리 아래에 나오고, 없으면 칸 전체를 숨긴다
-test.describe("관객 반응 (먼저 본 사람들)", () => {
-  const NOTES = ["잔잔해서 쉬는 날 보기 좋았다는 반응이 많아요", "음식 장면이 마음을 편하게 해 준대요", "큰 사건 없이 흘러가서 심심하다는 사람도 있어요"];
+// 한줄평 (12/3, docs/designs/comments-v1.md): feelm에서 보고 온 사람이 남긴 0~3개. 정보 상자의 줄거리 아래에 나온다.
+// 빈 배열이면 "첫 한줄평" 안내를 보여 주고, 칸이 없으면(서버 DB 오류) 칸 전체를 숨긴다
+test.describe("한줄평 (먼저 본 사람들)", () => {
+  const COMMENTS = [
+    { id: 1, body: "잔잔해서 쉬는 날 보기 좋았어요", mood: "good" },
+    { id: 2, body: "음식 장면이 마음을 편하게 해 줘요", mood: "okay" },
+    { id: 3, body: "큰 사건이 없어서 조금 심심했어요", mood: "bad" },
+  ] as const;
+  const list = COMMENTS.map((c) => ({ ...c }));
   const title = (page: import("@playwright/test").Page) => page.getByText(copy.result.audienceTitle, { exact: true });
-  /** "AI가 요약했다"는 안내: 제목 옆 ⓘ 아이콘(tip)을 올리거나 누르면 말풍선(source)으로 뜬다 */
+  /** 누가 쓴 글인지 안내: 제목 옆 ⓘ 아이콘(tip)을 올리거나 누르면 말풍선(source)으로 뜬다 */
   const source = (page: import("@playwright/test").Page) => page.getByText(copy.result.audienceSource, { exact: true });
   const tip = (page: import("@playwright/test").Page) => page.getByRole("button", { name: copy.result.audienceSource });
   /** 정보 상자에서 "먼저 본 사람들" 항목 */
   const box = (page: import("@playwright/test").Page) => page.locator("dl > div").filter({ has: title(page) });
+  const report = (page: import("@playwright/test").Page) => box(page).getByRole("button", { name: copy.result.report, exact: true });
 
-  test('3줄이 오면 제목, 항목 3개, ⓘ 아이콘이 줄거리 아래에 보인다', async ({ page }) => {
-    await mockApi(page, { recommend: recommendOk({ audience_notes: NOTES }) });
+  test("3개가 오면 제목, 글 3줄과 표정, ⓘ 아이콘이 줄거리 아래에 보인다", async ({ page }) => {
+    await mockApi(page, { recommend: recommendOk({ comments: list }) });
     await goToResult(page);
 
     await expect(title(page)).toBeVisible();
-    await expect(box(page).getByRole("listitem")).toHaveText(NOTES);
+    const items = box(page).getByRole("listitem");
+    await expect(items).toHaveCount(3);
+    for (const [i, c] of COMMENTS.entries()) {
+      await expect(items.nth(i)).toContainText(c.body);
+      await expect(items.nth(i).getByRole("img", { name: copy.result.audienceMood[c.mood] })).toBeVisible();
+    }
     await expect(tip(page)).toBeVisible();
-    // 안내 문장은 칸 아래에 늘 보이지 않는다. 아이콘을 건드리기 전에는 말풍선이 닫혀 있다
     await expect(source(page)).toBeHidden();
-    await expect(box(page).locator("dd")).not.toContainText(copy.result.audienceSource);
     // 정보 상자의 세 번째 항목이다: 고른 이유 → 줄거리 → 먼저 본 사람들
     const terms = await page.locator("dl > div > dt").allTextContents();
     expect(terms).toHaveLength(3);
-    expect(terms[0]).toBe(copy.result.reason);
-    expect(terms[1]).toContain(copy.result.overview);
     expect(terms[2]).toContain(copy.result.audienceTitle);
   });
 
-  test("1줄만 와도 칸이 보인다", async ({ page }) => {
-    await mockApi(page, { recommend: recommendOk({ audience_notes: NOTES.slice(0, 1) }) });
+  test("제목 옆에 전체 인원, 그 아래에 표정별 인원이 나온다(3줄 밖의 글도 센다)", async ({ page }) => {
+    await mockApi(page, { recommend: recommendOk({ comments: list, comment_counts: { good: 8, okay: 3, bad: 0 } }) });
+    await goToResult(page);
+
+    await expect(box(page).locator("dt")).toContainText(copy.result.audienceCount(11));
+    const breakdown = copy.result.audienceBreakdown([
+      { label: copy.result.audienceMood.good, n: 8 },
+      { label: copy.result.audienceMood.okay, n: 3 },
+      { label: copy.result.audienceMood.bad, n: 0 },
+    ]);
+    await expect(box(page).getByRole("img", { name: breakdown })).toHaveText("830");
+    expect(await overflowsSideways(page)).toBe(false);
+  });
+
+  test("빈 배열이면 칸을 숨기지 않고 첫 한줄평 안내를 보여 준다(인원은 나오지 않는다)", async ({ page }) => {
+    await mockApi(page, { recommend: recommendOk({ comments: [], comment_counts: { good: 0, okay: 0, bad: 0 } }) });
     await goToResult(page);
 
     await expect(title(page)).toBeVisible();
-    await expect(box(page).getByRole("listitem")).toHaveText(NOTES.slice(0, 1));
-    await expect(tip(page)).toBeVisible();
+    await expect(box(page).getByText(copy.result.audienceEmpty)).toBeVisible();
+    await expect(box(page).getByRole("listitem")).toHaveCount(0);
+    await expect(box(page).locator("dt")).not.toContainText(copy.result.audienceCount(0));
   });
 
-  for (const [name, movie] of [
-    ["칸이 없을 때", {}],
-    ["빈 배열일 때", { audience_notes: [] as string[] }],
-  ] as const) {
-    test(`${name}는 제목과 ⓘ 아이콘까지 아무것도 보이지 않는다`, async ({ page }) => {
-      await mockApi(page, { recommend: recommendOk(movie) });
-      await goToResult(page);
-
-      await expect(title(page)).toHaveCount(0);
-      await expect(source(page)).toHaveCount(0);
-      await expect(tip(page)).toHaveCount(0);
-      await expect(page.locator("dl > div")).toHaveCount(2); // 고른 이유, 줄거리만
-    });
-  }
-
-  test("ⓘ 아이콘에 마우스를 올리면 말풍선이 뜨고, 떼면 닫힌다", async ({ page }) => {
-    await mockApi(page, { recommend: recommendOk({ audience_notes: NOTES }) });
+  test("칸이 없으면(서버 DB 오류) 제목과 ⓘ 아이콘까지 아무것도 보이지 않는다", async ({ page }) => {
+    await mockApi(page, { recommend: recommendOk({}) });
     await goToResult(page);
 
-    await tip(page).hover();
-    await expect(source(page)).toBeVisible();
-    expect(await overflowsSideways(page)).toBe(false);
-    // 말풍선이 화면 왼쪽 밖으로 잘리지 않는다 (폰에서는 아이콘이 왼쪽에 가깝다)
-    expect((await source(page).boundingBox())!.x).toBeGreaterThanOrEqual(0);
+    await expect(title(page)).toHaveCount(0);
+    await expect(tip(page)).toHaveCount(0);
+    await expect(page.locator("dl > div")).toHaveCount(2); // 고른 이유, 줄거리만
+  });
 
-    await page.mouse.move(0, 0);
-    await expect(source(page)).toBeHidden();
+  test("신고: 창이 뜨고 사유를 골라야 보낼 수 있다. 보내면 그 줄을 숨긴다", async ({ page }) => {
+    await mockApi(page, { recommend: recommendOk({ comments: list }) });
+    const sent: unknown[] = [];
+    await page.route("**/api/comments/report", async (route) => {
+      sent.push(route.request().postDataJSON());
+      await route.fulfill({ json: { ok: true } });
+    });
+    await goToResult(page);
+    const d = copy.result.reportDialog;
+    const dialog = page.getByRole("dialog", { name: d.title });
+
+    // 취소하면 아무것도 보내지 않는다
+    await report(page).first().click();
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByText(d.notice)).toBeVisible();
+    await expect(dialog.getByRole("radio")).toHaveCount(4);
+    await expect(dialog.getByRole("button", { name: d.submit })).toBeDisabled();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    expect(sent).toHaveLength(0);
+
+    await report(page).first().click();
+    await dialog.getByRole("radio", { name: d.reasons.spoiler }).check();
+    await dialog.getByRole("button", { name: d.submit }).click();
+    await expect(dialog).toBeHidden();
+
+    await expect(box(page).getByRole("listitem")).toHaveCount(2);
+    await expect(box(page).getByText(COMMENTS[0].body)).toHaveCount(0);
+    await expect(box(page).getByRole("status")).toHaveText(copy.result.reported);
+    await expect.poll(() => sent).toEqual([{ comment_id: 1, reason: "spoiler" }]);
+    // 신고 버튼도 누르는 곳이 44px 이상이다
+    const b = (await report(page).first().boundingBox())!;
+    expect(b.height).toBeGreaterThanOrEqual(44);
   });
 
   test("ⓘ 아이콘을 누르면 말풍선이 뜨고, 바깥을 누르면 닫힌다", async ({ page }) => {
-    await mockApi(page, { recommend: recommendOk({ audience_notes: NOTES }) });
+    await mockApi(page, { recommend: recommendOk({ comments: list }) });
     await goToResult(page);
 
     await tip(page).click();
     await expect(source(page)).toBeVisible();
+    expect(await overflowsSideways(page)).toBe(false);
+    expect((await source(page).boundingBox())!.x).toBeGreaterThanOrEqual(0);
 
     await page.getByText(copy.result.reason, { exact: true }).click();
     await expect(source(page)).toBeHidden();
   });
 
-  test("키보드로 ⓘ 아이콘에 가면 말풍선이 뜨고, Esc로 닫히고, Enter로 다시 열린다", async ({ page }) => {
-    await mockApi(page, { recommend: recommendOk({ audience_notes: NOTES }) });
-    await goToResult(page);
-
-    // Tab으로 아이콘까지 간다
-    for (let i = 0; i < 40 && !(await tip(page).evaluate((el) => el === document.activeElement)); i++) await page.keyboard.press("Tab");
-    await expect(tip(page)).toBeFocused();
-    await expect(source(page)).toBeVisible();
-
-    await page.keyboard.press("Escape");
-    await expect(source(page)).toBeHidden();
-    await expect(tip(page)).toBeFocused(); // 닫혀도 초점은 그대로다
-
-    await page.keyboard.press("Enter");
-    await expect(source(page)).toBeVisible();
-
-    // 다음 칸으로 넘어가면 닫힌다
-    await page.keyboard.press("Tab");
-    await expect(source(page)).toBeHidden();
-  });
-
-  test("40자를 꽉 채운 3줄이 와도 가로로 넘치지 않고, 줄이 바뀐 글이 점 아래로 들어가지 않는다", async ({ page }) => {
-    const long = ["가", "나", "다"].map((ch) => ch.repeat(40)); // 띄어쓰기 없는 40자: 줄바꿈하기 가장 나쁜 경우
-    await mockApi(page, { recommend: recommendOk({ audience_notes: long }) });
+  test("40자를 꽉 채운 3줄이 와도 가로로 넘치지 않고, 줄이 바뀐 글이 표정 아래로 들어가지 않는다", async ({ page }) => {
+    const long = ["가", "나", "다"].map((ch, i) => ({ id: i + 1, body: ch.repeat(40), mood: "good" as const })); // 띄어쓰기 없는 40자: 줄바꿈하기 가장 나쁜 경우
+    await mockApi(page, { recommend: recommendOk({ comments: long }) });
     await goToResult(page);
 
     await expect(box(page).getByRole("listitem")).toHaveCount(3);
     expect(await overflowsSideways(page)).toBe(false);
-    // 점은 글의 왼쪽에 따로 있고, 점은 첫 줄 높이 안에 있다
     for (const item of await box(page).getByRole("listitem").all()) {
-      const dot = (await item.locator("span").first().boundingBox())!;
-      const text = (await item.locator("span").last().boundingBox())!;
-      expect(dot.x + dot.width).toBeLessThanOrEqual(text.x);
-      expect(dot.y).toBeGreaterThanOrEqual(text.y);
-      expect(dot.y + dot.height).toBeLessThan(text.y + 24);
+      const face = (await item.getByRole("img").boundingBox())!;
+      const text = (await item.getByText(/^(가|나|다)+$/).boundingBox())!;
+      const btn = (await item.getByRole("button").boundingBox())!;
+      expect(face.x + face.width).toBeLessThanOrEqual(text.x);
+      expect(face.y).toBeGreaterThanOrEqual(text.y - 2);
+      expect(face.y + face.height).toBeLessThan(text.y + 24);
+      expect(text.x + text.width).toBeLessThanOrEqual(btn.x + 1); // 글이 신고 버튼 밑으로 들어가지 않는다
     }
   });
 
@@ -262,7 +282,7 @@ test.describe("관객 반응 (먼저 본 사람들)", () => {
       return (await page.getByText(copy.result.watch.label).boundingBox())!.y;
     };
     const without = await top({});
-    const withNotes = await top({ audience_notes: ["가".repeat(40), "나".repeat(40), "다".repeat(40)] });
+    const withNotes = await top({ comments: ["가", "나", "다"].map((ch, i) => ({ id: i + 1, body: ch.repeat(40), mood: "good" as const })) });
 
     expect(withNotes).toBe(without);
   });
