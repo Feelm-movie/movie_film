@@ -4,7 +4,7 @@ import path from "node:path";
 import type { DirectionId, OttId, RecommendRequest } from "@/types/api";
 import { coupangOf, ottsOf } from "./tmdb";
 import { AiError, BudgetError, aiReady } from "./openai";
-import { pickRanked, splitText, type Ranked } from "./ragAi";
+import { pickRanked, SKIP_REASON_FALLBACK, splitText, type Ranked } from "./ragAi";
 import { AI_CANDIDATES, SAMPLE_POOL, TENDER } from "./ragConstants";
 import type { RagCandidate, RagResult } from "./recommendRag";
 
@@ -32,6 +32,10 @@ const HARSH_FOR_TENDER = ["공포"];
 // 애니메이션을 바라는 말. 이 말이 없으면 고르기 AI에게 보여 줄 12편 중 애니메이션은 ANI_MAX편까지
 const WANTS_ANI = /애니|만화|아이(랑|와|들|하고)|애들|조카|어린이|키즈|픽사|지브리|디즈니 ?(영화|애니)/;
 const ANI_MAX = 2;
+// AI가 고른 5편 뒤에 예비 후보를 붙여 이 편수까지 채운다. pickMovie가 확인하는 최대 편수(CANDIDATES 8)와 같다
+const BACKUP_TO = 8;
+// 예비 후보의 추천 이유(결과 화면에서 그 후보로 바꿔 볼 때 보인다). AI가 쓰지 않았으므로 어느 영화에나 맞는 말로 둔다
+const BACKUP_PICK_REASON = "지금 마음에 어울릴 만한 영화예요.";
 
 type LocalMovie = {
   id: number;
@@ -252,5 +256,18 @@ export async function localCandidates(req: RecommendRequest, directionAsk: strin
     const m = shown[r.index];
     return { id: m.id, title: m.title, original_title: m.originalTitle, year: m.year ?? 0, pick_reason: r.pick_reason, skip_reason: r.skip_reason };
   });
+  // 화면은 언제나 5편(추천 1 + 고민했던 후보 4)이어야 한다(12/3 태오). AI가 5편을 다 못 고르거나, 고른 영화가 뒤의 확인(pickMovie)에서
+  // 빠지면 4편 이하가 됐다. 그래서 AI가 보여 준 나머지 영화 → 그다음 점수 순 영화로 예비 후보를 붙여 둔다(AI 순위 뒤에 붙으므로 추천작은 그대로).
+  // 예비 후보의 이유는 AI가 쓰지 않았으므로 기본 문구를 쓴다
+  const used = new Set(candidates.map((c) => c.id));
+  // 애니메이션을 바라지 않았으면 실사 영화를 먼저 붙이고, 그래도 모자랄 때만 애니메이션을 붙인다
+  const rest = top.filter((s) => !shown.includes(s.m));
+  const backups = [...shown, ...rest.filter((s) => wantsAni || !isAni(s)).map((s) => s.m), ...rest.filter((s) => !wantsAni && isAni(s)).map((s) => s.m)];
+  for (const m of backups) {
+    if (candidates.length >= BACKUP_TO) break;
+    if (used.has(m.id)) continue;
+    used.add(m.id);
+    candidates.push({ id: m.id, title: m.title, original_title: m.originalTitle, year: m.year ?? 0, pick_reason: BACKUP_PICK_REASON, skip_reason: SKIP_REASON_FALLBACK });
+  }
   return { kind: "ok", message: picked.message, candidates, excludedCount };
 }
