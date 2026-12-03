@@ -106,7 +106,7 @@ const WD = "https://www.wikidata.org/w/api.php";
 // 위키미디어 규칙: "이름/버전 (연락처)". 연락처가 없으면 "신원 불명"으로 IP당 분당 10회만 허용돼,
 // IP를 여러 사이트가 같이 쓰는 Vercel에서는 거의 항상 429로 막혀 상세 링크 대신 검색 링크로 떨어졌다(11/27 실측).
 // 연락처(공개 주소)를 넣으면 분당 200회. 개인 이메일 대신 서비스 주소를 연락처로 쓴다.
-const WD_HEADERS = { "user-agent": "feelm/1.0 (https://feelm-movie.vercel.app) node-fetch" };
+const WD_HEADERS = { "user-agent": "feelm/1.0 (https://moviefilm-kappa.vercel.app) node-fetch" };
 const DETAIL_TIMEOUT_MS = 3000;
 
 /**

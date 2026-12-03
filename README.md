@@ -3,7 +3,7 @@
 **한 줄 쓰면, 내 OTT에 있는 영화 딱 한 편.**
 지금 기분을 한 줄로 쓰면 그 마음을 읽고, 내가 쓰는 OTT에서 지금 볼 수 있는 영화 한 편을 골라 주는 감정 큐레이션 웹이에요.
 
-* 서비스 주소: https://feelm-movie.vercel.app
+* 서비스 주소: https://moviefilm-kappa.vercel.app
 * PRD: [`docs/designs/feelm-v1.md`](docs/designs/feelm-v1.md)
 
 ## 1\. 서비스 소개
