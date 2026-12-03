@@ -209,7 +209,9 @@ export async function pickMovie(req: RecommendRequest, coldStart: boolean, start
   const onAnyOtt = (m: Checked) => m.info.providers.length > 0;
   // RAG는 AI의 1위(조건을 통과한 첫 영화)를 그대로 추천한다. "고민 끝에 4편을 떨어뜨리는" 연출과 실제가 같도록(11/30 동훈 결정). 탈락 이유는 고른 방향에 비춰 쓴다(ragAi.ts).
   // 다양성은 검색 단계의 "위쪽 30편 중 12편 무작위 뽑기"가 맡는다. 임시 로직은 지금처럼 위쪽 3편 중 무작위
-  const chosen = pickOne(unique, (m) => onAnyOtt(m) && mine(m), onAnyOtt, rag?.kind === "ok" ? () => 0 : undefined);
+  // 예전 엔진은 고른 OTT 안에서만 추천한다(다른 OTT로 넓히지 않음, 12/2 태오). 후보도 이미 고른 OTT로 좁혀 왔다(localEngine.ts)
+  const widen = local && req.my_ott.length ? (m: Checked) => onAnyOtt(m) && mine(m) : onAnyOtt;
+  const chosen = pickOne(unique, (m) => onAnyOtt(m) && mine(m), widen, rag?.kind === "ok" ? () => 0 : undefined);
   // 고를 영화가 없을 때: 확인하지 못한 후보가 있었다면 TMDB 장애라 "볼 수 있는 곳 없음"이 아니다. 다시 해 볼 수 있게 timeout으로 답한다
   if (!chosen) return { ok: false, error: tmdbFailed ? "timeout" : "no_provider" };
 
@@ -221,7 +223,10 @@ export async function pickMovie(req: RecommendRequest, coldStart: boolean, start
   const chosenOnMyOtt = mine(chosen);
   // 고른 OTT에 있는 후보를 먼저 채우고, 모자라면 없는 후보로 채운다(myOttFirst)
   // movie: 결과 화면에서 이 후보로 바꿀 때 쓰는 정보. 보러 가기 주소는 검색·TMDB 링크 그대로다(앱 상세 주소는 추천작만 찾는다)
-  const rejects: Reject[] = myOttFirst(unique.filter((m) => m !== chosen), mine)
+  // 추천작이 고른 OTT에 있으면 고른 OTT에 없는 후보는 아예 보여 주지 않는다. "고른 OTT에는 없어요"가 보이면
+  // "그럼 왜 후보에 넣었지?"가 된다(12/2 태오). 그래서 후보가 4편보다 적을 수 있다(화면은 있는 만큼만 보여 준다)
+  const others = unique.filter((m) => m !== chosen && (!chosenOnMyOtt || mine(m)));
+  const rejects: Reject[] = myOttFirst(others, mine)
     .slice(0, REJECTS)
     .map((m) => {
       const { keywords: _k, ...info } = m.info;

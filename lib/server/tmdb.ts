@@ -1,4 +1,6 @@
 import "server-only";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import type { Movie, OttId, Provider } from "@/types/api";
 
 // TMDB 호출을 모은 파일. AI가 낸 후보가 실제로 있는 영화인지 확인하고, 화면에 줄 정보를 모은다.
@@ -82,7 +84,7 @@ function ottIdOf(name: string): OttId | null {
 // 넷플릭스·티빙·웨이브·왓챠는 검색이 열리는 것 확인.
 // 디즈니+는 검색 주소가 자체 "페이지 없음" 화면으로 가서(11/26 동훈 확인) 빼고, TMDB의 볼 수 있는 곳 페이지로 보낸다.
 // 상세 화면으로 바로 보내려면 위키데이터의 OTT별 작품 ID가 필요해서 공개 뒤로 미룬다.
-// 쿠팡플레이는 TMDB에 한국 정보가 없어 여기까지 오지 않는다.
+// 쿠팡플레이는 TMDB에 한국 정보가 없어 쿠팡플레이 작품 페이지 표(coupangOf)로 상세 링크를 만든다. 아래 coupang 검색 주소는 표에 없을 때만 쓰인다.
 const SEARCH: Partial<Record<OttId, (q: string) => string>> = {
   netflix: (q) => `https://www.netflix.com/search?q=${q}`,
   tving: (q) => `https://www.tving.com/search?keyword=${q}`,
@@ -160,6 +162,40 @@ export type MovieInfo = Movie & {
   keywords: string[]; // 피할 소재 거르기용 (영어 소문자)
 };
 
+// 볼 수 있는 OTT만 가볍게 묻는다(고르기 AI 전에 내 OTT로 후보를 좁히는 데 씀, localEngine.ts).
+// 같은 서버가 살아 있는 동안 6시간 기억한다. OTT 목록은 하루 안에 거의 바뀌지 않는다
+const OTT_TTL_MS = 6 * 60 * 60 * 1000;
+const ottCache = new Map<number, { at: number; otts: OttId[] }>();
+// 쿠팡플레이는 TMDB에 한국 정보가 없어서, 쿠팡플레이 공개 작품 페이지를 모아 TMDB 영화와 맞춘 표를 쓴다.
+// scripts/collect-coupang.mjs → scripts/match-coupang.mjs → data/local/coupang-matched.json { movies: { tmdbId: { cp: 작품 uuid, expires } } }
+// 표에는 구독(SVOD)으로 볼 수 있는 영화만 있다. 대여·구매 전용은 "볼 수 있다"고 하면 틀리므로 넣지 않는다.
+// 노출 종료일(expires)이 지난 작품은 내려간 것으로 보고 쓰지 않는다.
+// 작품 페이지 주소가 곧 상세 화면이라 검색이 아니라 상세 링크로 보낸다.
+let coupangMap: Record<string, { cp: string; expires?: string | null }> | null | undefined;
+export function coupangOf(id: number): string | null {
+  if (coupangMap === undefined) {
+    try {
+      coupangMap = (JSON.parse(readFileSync(path.join(process.cwd(), "data/local/coupang-matched.json"), "utf8")) as { movies: Record<string, { cp: string; expires?: string | null }> }).movies;
+    } catch {
+      coupangMap = null;
+    }
+  }
+  const hit = coupangMap?.[String(id)];
+  if (!hit?.cp || (hit.expires && Date.parse(hit.expires) < Date.now())) return null;
+  return `https://www.coupangplay.com/content/${hit.cp}`;
+}
+
+export async function ottsOf(id: number): Promise<OttId[]> {
+  const hit = ottCache.get(id);
+  if (hit && Date.now() - hit.at < OTT_TTL_MS) return hit.otts;
+  const d = await get<{ results: Record<string, { flatrate?: ProviderItem[]; free?: ProviderItem[]; ads?: ProviderItem[] }> }>(`/movie/${id}/watch/providers`, {});
+  const kr = d?.results.KR;
+  const otts = [...new Set([...(kr?.flatrate ?? []), ...(kr?.free ?? []), ...(kr?.ads ?? [])].map((p) => ottIdOf(p.provider_name)).filter((o): o is OttId => !!o))];
+  if (coupangOf(id) && !otts.includes("coupang")) otts.push("coupang");
+  ottCache.set(id, { at: Date.now(), otts });
+  return otts;
+}
+
 /** 영화 한 편의 화면용 정보. 포스터·줄거리가 없거나 성인물이면 null(후보에서 뺀다) */
 export async function movieInfo(id: number): Promise<MovieInfo | null> {
   const d = await get<Details>(`/movie/${id}`, {
@@ -196,6 +232,10 @@ export async function movieInfo(id: number): Promise<MovieInfo | null> {
         : { url: kr2?.link ?? `https://www.themoviedb.org/movie/${id}/watch?locale=KR`, link_type: "tmdb" as const }),
       is_my_ott: false,
     });
+  }
+  const cpUrl = coupangOf(id);
+  if (cpUrl && !providers.some((x) => x.id === "coupang")) {
+    providers.push({ id: "coupang", name: "Coupang Play", logo_path: "", url: cpUrl, link_type: "detail", is_my_ott: false });
   }
 
   return {
