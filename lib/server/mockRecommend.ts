@@ -1,5 +1,5 @@
 import "server-only";
-import type { ApiError, OttId, RecommendRequest, RecommendSuccess, RecommendSuccessV0, Reject } from "@/types/api";
+import type { ApiError, MovieComment, OttId, RecommendRequest, RecommendSuccess, RecommendSuccessV0, Reject } from "@/types/api";
 
 // 가짜 응답 단계 전용 파일. 실제 AI·TMDB 연결이 끝나면 이 파일을 지워요.
 // 화면이 실제 API 주소로 먼저 연결해 볼 수 있게, 약속(types/api.ts) 모양 그대로 고정된 값을 돌려줘요.
@@ -59,16 +59,16 @@ const MOCK_REJECTS: Reject[] = [
   { id: 150540, title: "인사이드 아웃", poster_path: "/rMXHvHzpuYZXrJUhRVJ3TvDSwe5.jpg", reason: "[가짜 응답] 마음을 너무 들여다보게 될 것 같아요" },
 ];
 
-// 관객 반응 예시 3줄 (실제 댓글 요약 아님). 실제 값과 같은 규칙: 한 줄 40자 안, 원문 인용·스포일러 없음
-const MOCK_AUDIENCE_NOTES = [
-  "[가짜] 웃다가 어느 순간 숨죽이게 된다는 반응이 많아요",
-  "[가짜] 끝나고 한참 여운이 남는다는 이야기가 많아요",
-  "[가짜] 두 번째 볼 때 더 많이 보인다는 평이에요",
+// 한줄평 예시 3개 (실제 글 아님). 실제 값과 같은 규칙: 2~40자, 표정을 섞어 고른 뒤 최신순. 개수는 좋아졌어요 8 · 그저 그랬어요 3 · 별로였어요 1
+const MOCK_COMMENTS: MovieComment[] = [
+  { id: 9001, body: "[가짜] 웃다가 어느 순간 숨죽이게 돼요", mood: "good" },
+  { id: 9002, body: "[가짜] 중반이 조금 늘어져요", mood: "okay" },
+  { id: 9003, body: "[가짜] 기대보다는 무거웠어요", mood: "bad" },
 ];
 
 // 첫 배포 모양의 가짜 추천. 요청의 감정·방향을 그대로 돌려주고, 영화는 위와 같은 한 편이에요.
 // 화면이 "19" 배지를 확인할 수 있게, 문장이 "테스트:adult"면 adult_only를 true로 줘요.
-// 관객 반응은 기본으로 3줄을 주고, 문장이 "테스트:no_notes"면 칸을 빼서 화면의 칸 숨김을 볼 수 있게 해요.
+// 한줄평은 기본으로 3개를 주고, 문장이 "테스트:no_notes"면 빈 배열(아직 없음 안내), "테스트:no_db"면 칸을 빼요(칸 숨김).
 // 싫어요 목록(disliked)에 있는 예시 후보는 빼고 뺀 수를 excluded_count로 줘요(실제 로직과 같은 규칙, 키 없이 화면 확인용).
 export function mockRecommend(req: RecommendRequest, coldStart: boolean, startedAt: number): RecommendSuccess {
   const providers = MOCK_MOVIE.providers.map((p) => ({ ...p, is_my_ott: req.my_ott.includes(p.id) }));
@@ -84,7 +84,11 @@ export function mockRecommend(req: RecommendRequest, coldStart: boolean, started
       ...MOCK_MOVIE,
       providers,
       adult_only: req.text.trim() === "테스트:adult",
-      ...(req.text.trim() === "테스트:no_notes" ? {} : { audience_notes: MOCK_AUDIENCE_NOTES }),
+      ...(req.text.trim() === "테스트:no_db"
+        ? {}
+        : req.text.trim() === "테스트:no_notes"
+          ? { comments: [], comment_counts: { bad: 0, okay: 0, good: 0 } }
+          : { comments: MOCK_COMMENTS, comment_counts: { bad: 1, okay: 3, good: 8 } }),
     },
     rejects,
     meta: {

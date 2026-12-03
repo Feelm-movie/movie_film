@@ -65,10 +65,42 @@ export type Movie = {
   vote_count: number;          // 평가한 사람 수
   genres: string[];            // 한국어 장르 이름
   still_paths: string[];       // 스틸컷 TMDB 이미지 경로. 없으면 빈 배열
-  // 관객 반응 0~3줄 (PRD 1.10.6). 유튜브 리뷰 댓글을 AI가 미리 요약한 문장, 한 줄 40자 안(서버가 지킴).
-  // 원문 인용·스포일러 없음. 칸이 없거나 빈 배열이면 화면이 칸 숨김 (목록 밖 영화·수집 전 영화)
-  audience_notes?: string[];
+  // 한줄평 0~3개 (12/3, docs/designs/comments-v1.md). feelm에서 이 영화를 보고 온 사람이 만족도 카드에서 남긴 글.
+  // 표정을 섞어 고른다(표정마다 가장 최근 글 하나씩, 모자라면 그다음 최근 글). 보여 주는 순서는 최신순.
+  // 빈 배열 = 아직 없음 → 화면이 "첫 한줄평을 남겨 주세요" 안내. 칸 없음(undefined) = DB 키 없음·오류·늦음 → 화면이 칸 전체를 숨김
+  comments?: MovieComment[];
+  // 보이는 한줄평 전체의 표정별 개수(3줄 밖의 글도 센다). comments가 있으면 항상 같이 온다. 합이 "○명"
+  comment_counts?: Record<CommentMood, number>;
 };
+
+// ── 한줄평 ────────────────────────────────────────────────
+export type CommentMood = 'bad' | 'okay' | 'good'; // 만족도 카드의 표정과 같은 값(아직 안 봤어요는 글을 받지 않음)
+export const COMMENT_MIN = 2;
+export const COMMENT_MAX = 40;                     // 화면이 폰에서 두 줄까지만 생각해 둔 길이
+export const COMMENTS_SHOWN = 3;
+
+export type MovieComment = {
+  id: number;                  // 신고할 때 쓴다
+  body: string;                // 2~40자
+  mood: CommentMood;
+};
+
+// POST /api/comments
+export type CommentRequest = { movie_id: number; mood: CommentMood; body: string };
+// shown = 바로 보임, held = 자동 거르기에 걸려 숨겨 두고 사람이 확인한 뒤 보임
+export type CommentSuccess = { ok: true; status: 'shown' | 'held' };
+// too_short·too_long = 길이, not_allowed = 링크·연락처, rate_limited = 하루 5개·같은 영화 1개 넘음, unavailable = DB 키 없음·DB 오류
+export type CommentError = 'invalid_input' | 'too_short' | 'too_long' | 'not_allowed' | 'rate_limited' | 'unavailable';
+export type CommentResponse = CommentSuccess | { ok: false; error: CommentError };
+
+// 신고 사유. 의견이 다른 건 신고가 아니라서 규칙 위반만 고를 수 있다(자유 입력 없음).
+// ad는 1번에 바로 숨겨 두고, 나머지는 3번 쌓이면 숨겨 두고 사람이 확인한다 (supabase/v2/003_report_reasons.sql)
+export const REPORT_REASONS = ['spoiler', 'abuse', 'ad', 'offtopic'] as const;
+export type ReportReason = (typeof REPORT_REASONS)[number];
+
+// POST /api/comments/report — 몇 번 눌러도 같은 답(이미 신고했는지 알려 주지 않는다)
+export type ReportRequest = { comment_id: number; reason: ReportReason };
+export type ReportResponse = { ok: true } | { ok: false; error: 'invalid_input' | 'rate_limited' | 'unavailable' };
 
 // 볼 수 있는 곳 (C3: OTT 이름 + 로고 + 보러 가기)
 export type Provider = {
@@ -237,6 +269,8 @@ export const GA_EVENTS = [
   'watched_click',
   'review_prompt_shown',
   'review_submit',
+  'review_comment_submit', // 한줄평 남기기. movie_id·after_mood·result(shown|held|rejected). 글 내용은 보내지 않는다
+  'comment_report',        // 한줄평 신고. movie_id, reason
   // crisis_shown은 일부러 뺌: 위기 안내는 GA로 보내지 않고 서버가 날짜별 횟수만 센다 (설계 문서 1.10.2)
 ] as const;
 export type GaEvent = (typeof GA_EVENTS)[number];

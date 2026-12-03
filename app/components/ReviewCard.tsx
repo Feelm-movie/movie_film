@@ -1,23 +1,30 @@
 "use client";
 
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useId, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { X } from "lucide-react";
 import { copy } from "@/content/copy";
+import type { CommentResult } from "@/lib/client/api";
 import { readPalette } from "@/lib/client/posterPalette";
 import { tmdbImage } from "@/lib/client/tmdb";
 import type { Watched } from "@/lib/client/watched";
+import { COMMENT_MAX, COMMENT_MIN, type CommentMood } from "@/types/api";
 
-export type AfterMood = "bad" | "okay" | "good" | "not_yet";
+export type AfterMood = CommentMood | "not_yet";
 
 type Props = {
   movie: Watched;
   /** 카드가 처음 보일 때 한 번 (GA review_prompt_shown) */
   onShown: () => void;
-  /** 답을 골랐을 때 (GA review_submit). 고른 뒤 감사 문구를 잠깐 보여 주고 닫힌다 */
+  /** 다 끝났을 때 (GA review_submit). 고른 표정을 넘긴다. 감사 문구를 잠깐 보여 준 뒤 부른다 */
   onAnswer: (mood: AfterMood) => void;
-  /** X로 닫았을 때. 같은 영화는 다시 묻지 않는다 */
+  /** 한줄평 남기기. 보내고 결과를 받는다 */
+  onComment: (mood: CommentMood, body: string) => Promise<CommentResult>;
+  /** 표정을 고르기 전에 X로 닫았을 때. 같은 영화는 다시 묻지 않는다 */
   onClose: () => void;
 };
+
+// ask = 표정 고르기 → write = 한줄평(선택) → done = 감사 문구 뒤 닫힘
+type Phase = "ask" | "write" | "done";
 
 // 표정 세 개 (FaceIcon과 같은 선 굵기·둥근 끝). 색은 글자색을 따라간다
 const line = {
@@ -39,6 +46,16 @@ const FACE = {
   good: <path d="M7.5 14C10.5 17.5 13.5 17.5 16.5 14" {...line} />,
 } as const;
 
+/** 표정 그림. 결과 화면의 한줄평 줄에도 같은 그림을 쓴다 */
+export function MoodFace({ mood, size = 24, label }: { mood: CommentMood; size?: number; label?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" width={size} height={size} role={label ? "img" : undefined} aria-label={label} aria-hidden={label ? undefined : true}>
+      {eyes}
+      {FACE[mood]}
+    </svg>
+  );
+}
+
 const SHOW_THANKS_MS = 1800;
 
 // 움직임 값은 서비스에 이미 있는 효과들의 평균 (12/3)
@@ -53,9 +70,17 @@ export default function ReviewCard({
   movie,
   onShown,
   onAnswer,
+  onComment,
   onClose,
 }: Props) {
-  const [answered, setAnswered] = useState<AfterMood | null>(null);
+  const [phase, setPhase] = useState<Phase>("ask");
+  const [mood, setMood] = useState<CommentMood | null>(null);
+  const [doneText, setDoneText] = useState("");
+  const [text, setText] = useState("");
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState("");
+  const input = useRef<HTMLInputElement>(null);
+  const ids = useId();
   const card = useRef<HTMLDivElement>(null);
   const leaving = useRef(false);
   const shown = useRef(false);
@@ -97,11 +122,40 @@ export default function ReviewCard({
     out.oncancel = done;
   };
 
-  const answer = (mood: AfterMood) => {
-    if (answered) return;
-    setAnswered(mood);
-    window.setTimeout(() => leave(() => onAnswer(mood)), SHOW_THANKS_MS);
+  // 감사 문구를 잠깐 보여 준 뒤 닫는다
+  const finish = (m: AfterMood, thanks: string) => {
+    setPhase("done");
+    setDoneText(thanks);
+    window.setTimeout(() => leave(() => onAnswer(m)), SHOW_THANKS_MS);
   };
+  const thanksOf = (m: AfterMood) => (m === "bad" ? copy.review.thanksBad : m === "good" ? copy.review.thanksGood : copy.review.thanks);
+
+  // 표정을 고르면 한줄평 칸이 펼쳐진다. 아직 안 봤어요는 바로 끝난다
+  const choose = (m: AfterMood) => {
+    if (phase !== "ask") return;
+    if (m === "not_yet") return finish(m, thanksOf(m));
+    setMood(m);
+    setPhase("write");
+  };
+  useEffect(() => {
+    if (phase === "write") input.current?.focus({ preventScroll: true });
+  }, [phase]);
+
+  const skip = () => mood && phase === "write" && finish(mood, thanksOf(mood));
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!mood || phase !== "write" || sending || text.trim().length < COMMENT_MIN) return;
+    setSending(true);
+    setError("");
+    const r = await onComment(mood, text);
+    setSending(false);
+    if (r.ok) return finish(mood, r.status === "held" ? copy.review.commentHeld : copy.review.commentShown);
+    setError(copy.review.commentError[r.error]);
+    input.current?.focus({ preventScroll: true });
+  };
+
+  const done = phase === "done";
 
   return (
     <div
@@ -155,40 +209,37 @@ export default function ReviewCard({
             </p>
             {/* 답한 뒤에는 질문 자리에 감사 문구가 서서히 나타난다 */}
             <p
-              key={answered ? "thanks" : "question"}
-              role={answered ? "status" : undefined}
-              className={`mt-1 text-sm leading-5 text-ink ${answered ? "home-fade-in" : ""}`}
-              style={
-                answered ? { animationDuration: `${ENTER_MS}ms` } : undefined
-              }
+              key={done ? "thanks" : "question"}
+              role={done ? "status" : undefined}
+              className={`mt-1 flex items-center gap-1.5 text-sm leading-5 text-ink ${done ? "home-fade-in" : ""}`}
+              style={done ? { animationDuration: `${ENTER_MS}ms` } : undefined}
             >
-              {answered
-                ? answered === "bad"
-                  ? copy.review.thanksBad
-                  : answered === "good"
-                    ? copy.review.thanksGood
-                    : copy.review.thanks
-                : copy.review.question}
+              {/* 한줄평을 쓰는 동안 고른 표정을 질문 옆에 남겨 둔다 */}
+              {phase === "write" && mood && (
+                <span className="shrink-0 text-amber-soft">
+                  <MoodFace mood={mood} size={18} label={copy.result.audienceMood[mood]} />
+                </span>
+              )}
+              <span>{done ? doneText : copy.review.question}</span>
             </p>
           </div>
+          {/* 표정을 고르기 전에는 닫기, 한줄평을 쓰는 중에는 건너뛰기와 같다(고른 표정은 버리지 않는다) */}
           <button
             type="button"
-            onClick={() => leave(onClose)}
-            aria-label={copy.review.close}
-            inert={!!answered}
-            className={`home-press -mr-2 -mt-2 grid size-11 shrink-0 cursor-pointer place-items-center rounded-full text-ink-muted hover:text-ink ${answered ? "opacity-0" : ""}`}
-            style={{
-              transitionDuration: answered ? `${EXIT_MS}ms` : undefined,
-            }}
+            onClick={() => (phase === "write" ? skip() : leave(onClose))}
+            aria-label={phase === "write" ? copy.review.commentSkip : copy.review.close}
+            inert={done}
+            className={`home-press -mr-2 -mt-2 grid size-11 shrink-0 cursor-pointer place-items-center rounded-full text-ink-muted hover:text-ink ${done ? "opacity-0" : ""}`}
+            style={{ transitionDuration: done ? `${EXIT_MS}ms` : undefined }}
           >
             <X size={18} aria-hidden />
           </button>
         </div>
 
-        {/* 답한 뒤 고르기 버튼은 흐려지며 접힌다(카드 높이가 뚝 줄지 않게) */}
+        {/* 표정을 고르면 고르기 버튼은 흐려지며 접힌다(카드 높이가 뚝 줄지 않게) */}
         <div
-          inert={!!answered}
-          className={`grid transition-[grid-template-rows,opacity] motion-reduce:transition-[opacity] ${answered ? "grid-rows-[0fr] opacity-0" : "grid-rows-[1fr]"}`}
+          inert={phase !== "ask"}
+          className={`grid transition-[grid-template-rows,opacity] motion-reduce:transition-[opacity] ${phase !== "ask" ? "grid-rows-[0fr] opacity-0" : "grid-rows-[1fr]"}`}
           style={{
             transitionDuration: `${EXIT_MS}ms`,
             transitionTimingFunction: EASE_EXIT,
@@ -204,24 +255,84 @@ export default function ReviewCard({
                 <button
                   key={c.mood}
                   type="button"
-                  onClick={() => answer(c.mood as AfterMood)}
+                  onClick={() => choose(c.mood as AfterMood)}
                   className="home-press flex min-h-[64px] cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border border-transparent bg-white/[0.07] text-xs text-ink hover:border-amber/50 hover:text-amber-soft"
                 >
-                  <svg viewBox="0 0 24 24" width={24} height={24} aria-hidden>
-                    {eyes}
-                    {FACE[c.mood as keyof typeof FACE]}
-                  </svg>
+                  <MoodFace mood={c.mood as CommentMood} />
                   {c.label}
                 </button>
               ))}
             </div>
             <button
               type="button"
-              onClick={() => answer("not_yet")}
+              onClick={() => choose("not_yet")}
               className="home-press mt-2 min-h-11 w-full cursor-pointer rounded-xl text-xs text-ink-muted underline-offset-4 hover:text-ink hover:underline"
             >
               {copy.review.notYet}
             </button>
+          </div>
+        </div>
+
+        {/* 한줄평(선택). 표정을 고르면 펼쳐지고, 끝나면 흐려지며 접힌다 */}
+        <div
+          inert={phase !== "write"}
+          className={`grid transition-[grid-template-rows,opacity] motion-reduce:transition-[opacity] ${phase === "write" ? "grid-rows-[1fr]" : "grid-rows-[0fr] opacity-0"}`}
+          style={{
+            transitionDuration: `${phase === "write" ? ENTER_MS : EXIT_MS}ms`,
+            transitionTimingFunction: phase === "write" ? "var(--home-ease-linger)" : EASE_EXIT,
+          }}
+        >
+          <div className="min-h-0 overflow-hidden">
+            <form onSubmit={submit} className="mt-3 flex flex-col gap-2">
+              <label htmlFor={`${ids}-in`} className="text-xs text-ink-muted">
+                {copy.review.commentLabel}
+              </label>
+              <div className="relative">
+                <input
+                  ref={input}
+                  id={`${ids}-in`}
+                  value={text}
+                  onChange={(e) => {
+                    setText(e.target.value);
+                    if (error) setError("");
+                  }}
+                  maxLength={COMMENT_MAX}
+                  placeholder={copy.review.commentPlaceholder}
+                  autoComplete="off"
+                  enterKeyHint="send"
+                  aria-describedby={`${ids}-note${error ? ` ${ids}-err` : ""}`}
+                  aria-invalid={error ? true : undefined}
+                  className="min-h-11 w-full rounded-xl border border-white/12 bg-white/[0.07] py-2 pl-3 pr-14 text-sm text-ink outline-none placeholder:text-ink-muted/70 focus:border-amber/60"
+                />
+                <span aria-hidden className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs tabular-nums text-ink-muted">
+                  {text.length}/{COMMENT_MAX}
+                </span>
+              </div>
+              <p id={`${ids}-note`} className="text-xs leading-4 text-ink-muted">
+                {copy.review.commentNotice}
+              </p>
+              {error && (
+                <p id={`${ids}-err`} role="alert" className="text-xs leading-4 text-amber-soft">
+                  {error}
+                </p>
+              )}
+              <div className="mt-1 grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={skip}
+                  className="home-press min-h-11 cursor-pointer rounded-xl text-xs text-ink-muted hover:text-ink"
+                >
+                  {copy.review.commentSkip}
+                </button>
+                <button
+                  type="submit"
+                  disabled={sending || text.trim().length < COMMENT_MIN}
+                  className="home-press min-h-11 cursor-pointer rounded-xl bg-amber text-xs font-bold text-black hover:bg-amber-soft disabled:cursor-default disabled:bg-white/[0.07] disabled:text-ink-muted"
+                >
+                  {sending ? copy.review.commentSending : copy.review.commentSend}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       </section>
