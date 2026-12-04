@@ -13,7 +13,7 @@ import {
 } from "@/types/api";
 import { takeColdStart } from "./coldStart";
 import { hasCrisisWord } from "./crisisWords";
-import { isRateLimited } from "./rateLimit";
+import { checkRateLimit } from "./rateLimit";
 import { mockErrorFor, mockRecommend, mockRecommendV0 } from "./mockRecommend";
 import { aiReady } from "./openai";
 import { pickMovie } from "./pickMovie";
@@ -105,7 +105,8 @@ export async function handleRecommend(
     }
   }
 
-  if (await isRateLimited("recommend", ip, device)) return fail("rate_limited");
+  const limit = await checkRateLimit("recommend", ip, device);
+  if (limit.blocked) return fail(limit.blocked === "day" ? "daily_cap" : "rate_limited");
 
   const mockError = mockErrorFor(parsed.req.text);
   if (mockError) return fail(mockError);
@@ -114,9 +115,14 @@ export async function handleRecommend(
   if (parsed.kind === "v0") {
     return { status: 200, body: mockRecommendV0(parsed.req.my_ott, takeColdStart(), startedAt) };
   }
-  if (!aiReady() || !tmdbReady()) return { status: 200, body: mockRecommend(parsed.req, takeColdStart(), startedAt) };
+  if (!aiReady() || !tmdbReady()) {
+    const body = mockRecommend(parsed.req, takeColdStart(), startedAt);
+    if (body.ok) body.meta.remaining = limit.remaining;
+    return { status: 200, body };
+  }
   const picked = await pickMovie(parsed.req, false, startedAt);
   if (!picked.ok) return fail(picked.error);
   picked.body.meta.cold_start = takeColdStart(); // 성공했을 때만 첫 요청 표시를 쓴다(위 주석과 같은 이유)
+  picked.body.meta.remaining = limit.remaining; // 화면이 3번 남았을 때부터 "오늘 추천 ○번 남았어요"를 보여 준다
   return { status: 200, body: picked.body };
 }

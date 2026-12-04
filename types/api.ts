@@ -9,8 +9,8 @@
 // 서버는 오류일 때도 항상 JSON `{ ok: false, error }`를 보냄. 화면은 HTTP 상태가 아니라 이 값으로 판단 (D2).
 export type ApiError =
   | 'invalid_input'    // 빈 입력·300자 초과 (400)
-  | 'rate_limited'     // IP당 분당 20회·기기당 하루 30회·IP당 하루 150회 중 하나 초과 (429). 감정 읽기와 추천은 따로 센다
-  | 'daily_cap'        // 서비스 전체 하루 상한 (429)
+  | 'rate_limited'     // IP당 분당 20회 초과 (429). 잠깐 쉬면 다시 된다
+  | 'daily_cap'        // 오늘 한도를 다 씀 (429): 기기당 하루 추천 10번·감정 읽기 20번, 또는 IP당 하루 150번. 감정 읽기와 추천은 따로 센다
   | 'budget_exhausted' // OpenAI 충전금 소진 (503)
   | 'timeout'          // 서버 15초 초과 (504)
   | 'ai_invalid'       // AI 응답 형식 오류, 1회 재시도 후에도 (502)
@@ -20,7 +20,7 @@ export type ErrorResponse = { ok: false; error: ApiError };
 
 // ── 기기 키 (12/3) ─────────────────────────────────────────
 // 화면이 브라우저마다 한 번 만든 무작위 값(lib/client/device.ts)을 모든 API 요청 머리글에 붙인다. 개인정보는 없다.
-// 서버는 감정·추천 호출 제한을 "기기당 하루 30번 + IP당 하루 150번"으로 센다(같은 와이파이의 여러 사람이 한도를 나눠 쓰지 않게).
+// 서버는 감정·추천 호출 제한을 "기기당 하루(추천 10번·감정 읽기 20번) + IP당 하루 150번"으로 센다(같은 와이파이의 여러 사람이 한도를 나눠 쓰지 않게).
 // 앱인토스에서는 나중에 이 자리에 사용자 식별키(anonKey)를 넣는다.
 export const DEVICE_HEADER = "x-feelm-device";
 export const DEVICE_PATTERN = /^[A-Za-z0-9_-]{8,64}$/;
@@ -230,6 +230,9 @@ export type RecommendSuccess = {
     // 싫어요 목록(disliked) 때문에 뺀 AI 후보 수 → GA recommend_success의 excluded_count (설계 문서 Tracking 표).
     // 화면 테스트의 가짜 응답이 깨지지 않게 선택 칸(?)으로 둔다. 서버는 항상 숫자로 보낸다(없으면 0).
     excluded_count?: number;
+    // 이 추천까지 센 뒤 오늘 남은 추천 횟수(12/3). 화면이 3 이하일 때만 "오늘 추천은 ○번 남았어요"를 보여 준다.
+    // 위기 확인·가짜 응답 등에서 없을 수 있어 선택 칸(?). 없으면 화면은 아무것도 보여 주지 않는다
+    remaining?: number;
   };
 };
 
