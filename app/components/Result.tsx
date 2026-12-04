@@ -33,6 +33,9 @@ type Props = {
   onReport?: (commentId: number, movieId: number, reason: ReportReason) => void;
 };
 
+// 오늘 남은 추천 횟수는 이만큼 남았을 때부터 보여 준다 (12/3 태오). 처음부터 보이면 "아껴 써야 하나" 싶어 망설이게 된다
+const SHOW_REMAINING_AT = 3;
+
 export type Feedback = "like" | "dislike";
 export type Considered = { id: number; title: string; posterPath: string; reason: string; movie?: RecommendSuccess["movie"] };
 
@@ -64,6 +67,7 @@ function formatVotes(n: number) {
 // 그 아래: 고민했던 후보(접어 둠) → 좋아요·싫어요.
 // 관객 반응("먼저 본 사람들")은 서버가 줄 때만(1~3줄) 줄거리 아래에 나온다. 없으면 칸 전체가 빠진다 (PRD 1.10.6).
 export default function Result({ result, hasMyOtt, onGo, onRetry, onFeedback, considered = [], onSwap, onExpand, onOpinion, onReport }: Props) {
+  const remaining = result.meta.remaining;
   const [open, setOpen] = useState(false);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
   // 서비스 의견 남기기 (v1 시안): 폰과 좁은 화면은 아래에서 시트가 올라오고, 넓은 화면(1024px~)은 버튼 자리에서 폼이 펼쳐진다
@@ -303,6 +307,20 @@ export default function Result({ result, hasMyOtt, onGo, onRetry, onFeedback, co
               {copy.result.retry}
             </button>
           </div>
+
+          {remaining !== undefined && remaining <= SHOW_REMAINING_AT && (
+            <p className="mt-3 text-sm text-ink-muted">
+              {remaining === 0 ? (
+                copy.result.remaining.last
+              ) : (
+                <>
+                  {copy.result.remaining.before}
+                  <span className="text-amber-soft">{remaining}</span>
+                  {copy.result.remaining.after}
+                </>
+              )}
+            </p>
+          )}
 
           {/* 서비스 의견 남기기 (v1 시안): 눌렀다는 사실만 GA로 보내고, 쓴 내용은 구글폼으로만 간다.
               넓은 화면에서 폼이 펼쳐지면 이 글자 버튼은 접혀 사라진다(같은 자리에 폼이 온다). 접혀 있는 동안에는 눌리지도, 초점이 가지도 않는다 */}

@@ -10,6 +10,8 @@ import { MY_OTT_KEY, ottValue, setMyOttProperty, track } from "@/lib/client/anal
 import { nextRecIndex } from "@/lib/client/recIndex";
 import { DISLIKED_KEY, LIKED_KEY, SEEN_KEY, addSeen, cleanSeen } from "@/lib/client/seen";
 import { useStored } from "@/lib/client/storage";
+import { TODAY_KEY, addToday, cleanToday, type TodayMovie } from "@/lib/client/today";
+import { tmdbImage } from "@/lib/client/tmdb";
 import { REVIEW_ASKED_KEY, WATCHED_KEY, addAsked, addWatched, cleanAsked, cleanWatched, dueReview, type Watched } from "@/lib/client/watched";
 import FaceIcon from "./FaceIcon";
 import ReviewCard, { type AfterMood } from "./ReviewCard";
@@ -173,6 +175,8 @@ export default function HomeShell() {
   }, [storedLiked]);
   // 본 뒤 만족도 카드 (lib/client/watched.ts). '보러 가기'를 누른 영화와 이미 물어본 영화를 기억한다
   const [storedWatched, saveWatched, watchedReady] = useStored<unknown>(WATCHED_KEY, null);
+  // 오늘 추천받은 영화 (lib/client/today.ts). 하루 한도를 다 쓰면 "오늘은 여기까지예요" 아래에 다시 보여 준다
+  const [storedToday, saveToday] = useStored<unknown>(TODAY_KEY, null);
   const [storedAsked, saveAsked] = useStored<unknown>(REVIEW_ASKED_KEY, null);
   // 이번 방문에서 물을 영화. 저장소를 읽은 직후 한 번만 정한다(이번 방문 중에 누른 영화를 곧바로 묻지 않게, 그리고 시각 계산이 화면을 그릴 때마다 달라지지 않게)
   const [review, setReview] = useState<Watched | null>(null);
@@ -449,6 +453,7 @@ export default function HomeShell() {
     // 본 영화로 기억하는 것도 같은 순간이다("보러 가기"를 누를 때가 아니다). 그래야 "다른 영화 추천"에서 방금 본 영화가 바로 빠진다
     seen.current = addSeen(seen.current, { id: result.movie.id, title: result.movie.title });
     saveSeen(seen.current);
+    saveToday(addToday(storedToday, result.movie));
     // 화면에 지나간 영화로도 모아 둔다: 추천 1편을 맨 앞에, 그 뒤에 고민했던 후보. 모양 확인·중복 제거·최대 편수는 seen과 같은 함수가 한다
     shown.current = cleanSeen([result.movie, ...(result.rejects ?? NO_REJECTS), ...shown.current], MAX_SHOWN);
     track("result_view", {
@@ -472,7 +477,7 @@ export default function HomeShell() {
     // 전환이 도중에 취소돼도(탭을 가림, 다른 전환이 끼어듦) 화면은 이미 바뀌어 있다. 취소 알림만 조용히 넘긴다
     transition.ready?.catch(() => {});
     transition.finished?.catch(() => {});
-  }, [result, saveSeen]);
+  }, [result, saveSeen, saveToday, storedToday]);
 
   const send = (text: string, chipId?: string) => {
     const value = text.trim().slice(0, INPUT_MAX);
@@ -623,6 +628,12 @@ export default function HomeShell() {
     saveWatched(addWatched(cleanWatched(storedWatched), { id: m.id, title: m.title, poster: m.poster_path ?? null, at: Date.now() }));
   };
 
+  // 하루 한도 화면의 "오늘 만난 영화"에서 보러 가기 (GA ott_click, from: today)
+  const goToday = (m: TodayMovie) => {
+    if (!m.go) return;
+    track("ott_click", { movie_id: m.id, provider: m.go.id, is_my_ott: m.go.is_my_ott, link_type: m.go.link_type, from: "today" });
+  };
+
   // 좋아요·싫어요. GA로 보내고, 싫어요한 영화는 브라우저에 기억해 다음 추천 요청부터 뺀다(좋아요는 기억하지 않는다).
   // 취소는 없다: 버튼은 한 번 누르면 다시 누를 수 없다. 서버 저장(/api/feedback)은 서버 약속이 생기면 붙인다
   const giveFeedback = (kind: Feedback) => {
@@ -643,6 +654,7 @@ export default function HomeShell() {
     const movie = viewOf(result, next).movie;
     seen.current = addSeen(seen.current, { id: movie.id, title: movie.title });
     saveSeen(seen.current);
+    saveToday(addToday(storedToday, movie));
     swap(() => {
       setSwapId(next);
       scroller.current?.scrollTo(0, 0);
@@ -986,6 +998,33 @@ export default function HomeShell() {
           {phase === "error" && error && (
             <div role="alert" className="flex flex-1 flex-col items-center px-6 pb-6 text-center">
               <h1 className={`home-rise mt-6 whitespace-pre-line font-serif text-xl leading-8`}>{copy.error.messages[error]}</h1>
+              {/* 하루 한도를 다 썼을 때: 막다른 길 대신 오늘 만난 영화를 다시 보여 주고 바로 보러 가게 한다 (12/3 태오) */}
+              {error === "daily_cap" && cleanToday(storedToday).length > 0 && (
+                <section aria-labelledby="today-label" className="home-rise mt-8 w-full text-left" style={delay(0.04)}>
+                  <h2 id="today-label" className="text-sm text-ink-muted">{copy.today.label}</h2>
+                  <ul className="mt-3 flex flex-col gap-2">
+                    {cleanToday(storedToday).map((m) => (
+                      <li key={m.id} className="flex min-w-0 items-center gap-3 rounded-2xl bg-surface/70 p-2 pr-3">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={tmdbImage(m.poster, "w92")} alt="" width={40} height={60} className="h-15 w-10 shrink-0 rounded-md object-cover" />
+                        <span className="min-w-0 flex-1 truncate text-base text-ink">{m.title}</span>
+                        {m.go && (
+                          <a
+                            href={m.go.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={() => goToday(m)}
+                            className="home-press inline-flex min-h-11 shrink-0 items-center rounded-full border border-white/15 px-3.5 text-sm text-ink hover:border-amber/50 hover:text-amber-soft"
+                          >
+                            {copy.ott.names[m.go.id]}
+                            {copy.today.go}
+                          </a>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )}
               <div className={`home-rise mt-auto flex w-full flex-col gap-2 lg:mt-10`} style={delay(0.08)}>
                 {RETRYABLE.includes(error) && (
                   <button
