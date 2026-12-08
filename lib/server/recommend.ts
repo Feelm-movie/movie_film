@@ -13,7 +13,7 @@ import {
 } from "@/types/api";
 import { takeColdStart } from "./coldStart";
 import { hasCrisisWord } from "./crisisWords";
-import { checkRateLimit } from "./rateLimit";
+import { checkRateLimit, limitError } from "./rateLimit";
 import { mockErrorFor, mockRecommend, mockRecommendV0 } from "./mockRecommend";
 import { aiReady } from "./openai";
 import { pickMovie } from "./pickMovie";
@@ -106,23 +106,25 @@ export async function handleRecommend(
   }
 
   const limit = await checkRateLimit("recommend", ip, device);
-  if (limit.blocked) return fail(limit.blocked === "day" ? "daily_cap" : "rate_limited");
+  if (limit.blocked) return fail(limitError(limit.blocked));
 
   const mockError = mockErrorFor(parsed.req.text);
   if (mockError) return fail(mockError);
 
   // 첫 요청 표시는 추천에 성공할 때만 써요. 오류로 끝난 요청이 써 버리면 GA의 cold_start가 틀려져요.
+  // 하루 횟수는 추천에 성공했을 때만 써요(limit.use). 시간 초과 같은 실패는 횟수를 쓰지 않아요.
   if (parsed.kind === "v0") {
+    await limit.use();
     return { status: 200, body: mockRecommendV0(parsed.req.my_ott, takeColdStart(), startedAt) };
   }
   if (!aiReady() || !tmdbReady()) {
     const body = mockRecommend(parsed.req, takeColdStart(), startedAt);
-    if (body.ok) body.meta.remaining = limit.remaining;
+    if (body.ok) body.meta.remaining = await limit.use();
     return { status: 200, body };
   }
   const picked = await pickMovie(parsed.req, false, startedAt);
   if (!picked.ok) return fail(picked.error);
   picked.body.meta.cold_start = takeColdStart(); // 성공했을 때만 첫 요청 표시를 쓴다(위 주석과 같은 이유)
-  picked.body.meta.remaining = limit.remaining; // 화면이 3번 남았을 때부터 "오늘 추천 ○번 남았어요"를 보여 준다
+  picked.body.meta.remaining = await limit.use(); // 화면이 3번 남았을 때부터 "오늘 추천 ○번 남았어요"를 보여 준다
   return { status: 200, body: picked.body };
 }

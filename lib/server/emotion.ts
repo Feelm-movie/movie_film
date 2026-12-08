@@ -5,7 +5,7 @@ import { mockEmotion } from "./mockEmotion";
 import { mockErrorFor } from "./mockRecommend";
 import { aiReady, BudgetError } from "./openai";
 import { readEmotion } from "./readEmotion";
-import { checkRateLimit } from "./rateLimit";
+import { checkRateLimit, limitError } from "./rateLimit";
 import { fail, parseText, type HandlerResult } from "./recommend";
 
 // POST /api/emotion 처리 순서:
@@ -26,18 +26,22 @@ export async function handleEmotion(raw: unknown, ip: string, device?: string | 
     return { status: 200, body: { ok: true, crisis: true } };
   }
 
-  // 감정 읽기와 추천은 횟수를 따로 세요. 같이 세면 추천 한 번에 2회씩 써요.
+  // 오늘 추천을 다 쓴 사람은 여기서 막아요(문장을 읽고 방향까지 고른 뒤에야 "오늘은 여기까지"를 보지 않게, AI 비용도 아껴요).
+  // 감정 읽기 자체는 IP당 하루 150번까지만 따로 세요 (lib/server/rateLimit.ts).
   const limit = await checkRateLimit("emotion", ip, device);
-  if (limit.blocked) return fail(limit.blocked === "day" ? "daily_cap" : "rate_limited");
+  if (limit.blocked) return fail(limitError(limit.blocked));
 
   const mockError = mockErrorFor(base.text);
-  if (mockError === "rate_limited" || mockError === "budget_exhausted") return fail(mockError);
+  if (mockError === "rate_limited" || mockError === "daily_cap" || mockError === "budget_exhausted") return fail(mockError);
 
-  if (!aiReady()) return { status: 200, body: mockEmotion(base.text) };
+  const counting = limit.use(); // AI가 읽는 동안 같이 세요(응답이 늦어지지 않게)
   try {
+    if (!aiReady()) return { status: 200, body: mockEmotion(base.text) };
     return { status: 200, body: await readEmotion(base.text, r.skip_crisis_check === true) };
   } catch (e) {
     if (e instanceof BudgetError) return fail("budget_exhausted");
     throw e;
+  } finally {
+    await counting;
   }
 }

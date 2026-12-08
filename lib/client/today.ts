@@ -3,7 +3,7 @@ import type { OttId, Provider } from "@/types/api";
 // 오늘 추천받은 영화 (12/3 태오). 하루 추천 한도(기기당 10번)를 다 쓰면 "오늘은 여기까지예요" 화면에서
 // 막다른 길 대신 오늘 만난 영화를 다시 보여 주고, 바로 보러 갈 수 있게 한다.
 // 로그인이 없어서 브라우저 저장소에 둔다. 영화 ID·제목·포스터 경로·보러 갈 곳 하나만 저장하고, 사용자가 쓴 문장은 넣지 않는다.
-// 날짜가 바뀌면(이 기기의 날짜 기준) 비운다.
+// 날짜가 바뀌면 비운다. 날짜는 서버가 한도를 세는 것과 같은 한국 날짜로 본다(기기 시계의 시간대가 달라도 한도와 같이 바뀌게).
 
 export const TODAY_KEY = "feelm:today";
 const MAX_TODAY = 20; // 하루 10번 추천 + 후보로 바꾼 영화까지 넉넉히
@@ -15,12 +15,9 @@ export type Today = { day: string; movies: TodayMovie[] };
 const OTT: OttId[] = ["netflix", "tving", "coupang", "disney", "wavve", "watcha"];
 const LINK = ["play", "search", "detail", "tmdb"];
 
-/** 이 기기의 오늘 날짜 (YYYY-MM-DD) */
+/** 오늘 날짜 (한국 날짜, YYYY-MM-DD). 서버의 kstDate(lib/server/counters.ts)와 같은 계산 */
 export function todayKey(now = new Date()) {
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, "0");
-  const d = String(now.getDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
+  return new Date(now.getTime() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
 }
 
 const validGo = (g: unknown): g is Go => {
