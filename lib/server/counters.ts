@@ -44,3 +44,29 @@ export async function bump(conn: Conn, buckets: [string, Date][], timeoutMs = 40
     return null;
   }
 }
+
+/** 칸의 지금 값을 읽는다(올리지 않는다). 없거나 기한이 지난 칸은 0. 실패하면 null(이유는 로그에만) */
+export async function readCounts(conn: Conn, names: string[], now: Date, timeoutMs = 4000): Promise<number[] | null> {
+  try {
+    const list = names.map((n) => `"${n}"`).join(",");
+    const query = `bucket=in.(${encodeURIComponent(list)})&expires_at=gt.${encodeURIComponent(now.toISOString())}&select=bucket,count`;
+    const res = await fetch(`${conn.url}/rest/v1/request_counts?${query}`, {
+      headers: { apikey: conn.key },
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!res.ok) {
+      console.warn("counter read failed: http", res.status);
+      return null;
+    }
+    const rows: unknown = await res.json();
+    if (!Array.isArray(rows)) return null;
+    const found = new Map<string, number>();
+    for (const r of rows as { bucket?: unknown; count?: unknown }[]) {
+      if (typeof r?.bucket === "string" && typeof r.count === "number") found.set(r.bucket, r.count);
+    }
+    return names.map((n) => found.get(n) ?? 0);
+  } catch (e) {
+    console.warn("counter read failed:", e instanceof Error ? e.name : "unknown");
+    return null;
+  }
+}
