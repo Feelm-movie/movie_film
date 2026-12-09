@@ -205,6 +205,7 @@ export async function ragCandidates(
         situation: split.failed ? null : split.situation,
         emotion: req.emotion,
         directionAsk,
+        direction: req.direction,
         movies: shown.map((s) => {
           const p = profiles.get(s.row.tmdb_id) as Profile;
           return { title: s.row.title, year: s.row.year, situation: p.situation, character_feel: p.character_feel, after_feel: p.after_feel };

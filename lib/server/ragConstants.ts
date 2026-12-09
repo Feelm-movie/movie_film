@@ -75,7 +75,9 @@ export const DEATH_CARES = [0, 1, 2];
 /** 점수 위쪽 SAMPLE_POOL편에서 AI_CANDIDATES편을 무작위로 뽑아 AI에게 보여 주고, AI는 RANKED편의 순위를 정한다 */
 export const SAMPLE_POOL = 30;
 export const AI_CANDIDATES = 12;
-export const RANKED = 5;
+// 화면에는 추천 1편 + 고민했던 후보 4편 = 5편이 보인다(5편 고정, 12/9 태오). AI에게는 1편 더 받는다:
+// 탈락 이유가 검사(ragAi.ts checkSkip)에 걸린 후보는 기본 문구로 바뀌는데, 여분이 있으면 그 후보 대신 진짜 이유가 있는 후보를 보여 줄 수 있다.
+export const RANKED = 6;
 
 /**
  * 임시 로직(AI가 기억으로 후보를 냄)으로 넘어가는 기준(11/28 동훈 결정):

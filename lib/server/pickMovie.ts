@@ -3,7 +3,8 @@ import type { ApiError, DirectionId, EmotionId, OttId, RecommendRequest, Recomme
 import { ALWAYS_AVOID, DARK_THEMES, careFor, touchesAny } from "./care";
 import { getComments } from "./comments";
 import { AiError, BudgetError, chatJson } from "./openai";
-import { ONE_MOVIE_RULE } from "./ragAi";
+import { ONE_MOVIE_RULE, SKIP_REASON_FALLBACK } from "./ragAi";
+import { WISH_RANK_RULE, WISH_RULE, wishLines } from "./wish";
 import { ragCandidates, ragReady, type RagResult } from "./recommendRag";
 import { localCandidates, localReady } from "./localEngine";
 import { myOttFirst, rejectReason } from "./rejectReason";
@@ -35,7 +36,7 @@ const DIRECTION_ASK: Record<DirectionId, string> = {
   comfort: "다독여 주고 마음을 가라앉혀 주는 따뜻한 영화",
   shift: "그 일에서 잠시 벗어나 기분을 바꿔 주는 영화",
   stay: "지금 기분에 공감하며 곁에 머무는 영화",
-  rest: "아무 생각 없이 편하게 볼 수 있는 영화",
+  rest: "아무 생각 없이 쉴 수 있는 잔잔하고 편안한 영화", // 쉬기는 잔잔한 영화다(12/9 태오). 웃기는 영화는 "웃고 싶어요" 쪽이다
   energy: "다시 해 볼 힘을 주는 영화",
   laugh: "가볍게 웃을 수 있는 영화",
   thrill: "푹 빠져들게 하는 몰입감 있고 두근거리는 영화",
@@ -56,11 +57,13 @@ function systemPrompt(avoidThemes: string[]) {
   return `너는 지금 기분에 맞는 영화를 골라 주는 큐레이터다. 반드시 JSON 하나로만 답한다.
 한국의 넷플릭스·티빙·쿠팡플레이·디즈니+·웨이브·왓챠에서 볼 수 있을 법한, 실제로 있는 영화만 고른다. 지어내지 않는다.
 후보는 정확히 ${CANDIDATES}편, 어울리는 순서대로. 서로 비슷한 영화만 몰리지 않게 한다.
+${WISH_RANK_RULE}
 누구나 아는 대표작만 고르지 말고, 덜 알려졌지만 지금 기분에 잘 맞는 영화도 섞는다.
 ${avoidThemes.length ? `다음 소재가 중심인 영화는 고르지 않는다: ${avoidThemes.join(", ")}\n` : ""}각 후보: title(한국어 제목), original_title(원제, 원어 그대로), year(개봉 연도 숫자),
-pick_reason(이 영화를 추천하는 이유, 사용자 기분 기준 한 문장),
+pick_reason(이 영화가 사용자가 고른 말에 어떻게 맞는지, 한 문장),
 skip_reason(이번엔 고르지 않을 때 이유. 해요체 한 문장, 40자 이내, 영화 제목은 넣지 않는다. 화면에 "〈제목〉 이유"로 붙어 보인다).
 message: 사용자에게 건네는 말 한두 문장. 해요체. 영화 제목은 넣지 않는다. ${ONE_MOVIE_RULE}
+${WISH_RULE}
 형식: {"message": "...", "candidates": [{"title": "", "original_title": "", "year": 2019, "pick_reason": "", "skip_reason": ""}]}`;
 }
 
@@ -95,7 +98,7 @@ async function getCandidates(req: RecommendRequest, avoidThemes: string[], deadl
   const seen = req.seen?.length ? `\n이미 추천한 영화(고르지 않는다): ${req.seen.map((s) => s.title).join(", ")}` : "";
   // 싫어요한 영화도 같은 방식: AI가 후보 자리를 낭비하지 않게 미리 알리고, 아래에서 ID로 한 번 더 거른다(설계 문서 "싫어요한 영화는 다시 안 뜨게 하기").
   const disliked = req.disliked?.length ? `\n사용자가 싫다고 한 영화(고르지 않는다): ${req.disliked.map((s) => s.title).join(", ")}` : "";
-  const user = `사용자 문장: ${req.text}\n감정: ${req.emotion}\n원하는 것: ${DIRECTION_ASK[req.direction]}${ott}${seen}${disliked}`;
+  const user = `사용자 문장: ${req.text}\n감정: ${req.emotion}\n원하는 것: ${DIRECTION_ASK[req.direction]}${wishLines(req.emotion, req.direction)}${ott}${seen}${disliked}`;
   let failure: ApiError = "ai_invalid";
   for (let attempt = 0; attempt < 2; attempt++) {
     const left = deadline - Date.now() - reserveMs;
@@ -135,7 +138,7 @@ export async function pickMovie(req: RecommendRequest, coldStart: boolean, start
   if (local || ragReady()) {
     try {
       rag = local
-        ? await localCandidates(req, DIRECTION_ASK[req.direction], startedAt, deadline)
+        ? await localCandidates(req, DIRECTION_ASK[req.direction], startedAt, deadline, avoid)
         : await ragCandidates(req, DIRECTION_ASK[req.direction], startedAt, deadline);
     } catch (e) {
       // 예상하지 못한 오류(영화 표가 약속과 다른 모양을 주는 등)로 추천이 멈추면 안 된다. 오류 종류만 남기고 임시 로직으로 넘어간다
@@ -226,7 +229,11 @@ export async function pickMovie(req: RecommendRequest, coldStart: boolean, start
   // 추천작이 고른 OTT에 있으면 고른 OTT에 없는 후보는 아예 보여 주지 않는다. "고른 OTT에는 없어요"가 보이면
   // "그럼 왜 후보에 넣었지?"가 된다(12/2 태오). 그래서 후보가 4편보다 적을 수 있다(화면은 있는 만큼만 보여 준다)
   const others = unique.filter((m) => m !== chosen && (!chosenOnMyOtt || mine(m)));
-  const rejects: Reject[] = myOttFirst(others, mine)
+  // 볼 수 있는 곳이 없는 후보는 맨 뒤로 민다(12/9): 미리 모은 OTT 정보가 낡아 드물게 섞인다. 바꾸기로 골라도 보러 갈 곳이 없다
+  // AI가 직접 쓴 탈락 이유가 있는 후보를 먼저 보여 준다. 기본 문구가 붙은 후보(이유가 검사에 걸렸거나 AI가 본 적 없는 예비 후보)는
+  // 다른 후보가 모자랄 때만 나온다. 같은 문장이 한 화면에 되풀이되면 "제대로 안 골랐구나"로 읽힌다(12/9 태오)
+  const realFirst = myOttFirst(others, (m) => m.c.skip_reason !== SKIP_REASON_FALLBACK);
+  const rejects: Reject[] = myOttFirst(realFirst, (m) => mine(m) && onAnyOtt(m))
     .slice(0, REJECTS)
     .map((m) => {
       const { keywords: _k, ...info } = m.info;

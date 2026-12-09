@@ -1,7 +1,8 @@
 import "server-only";
-import type { EmotionId } from "@/types/api";
+import type { DirectionId, EmotionId } from "@/types/api";
 import { AiError, chatJson } from "./openai";
 import { RANKED, TENDER } from "./ragConstants";
+import { WISH_RANK_RULE, WISH_RULE, wishLines } from "./wish";
 
 // 추천 RAG가 AI를 부르는 곳은 두 군데뿐이다.
 //  1) splitText : 사용자 문장을 "감정 문장"과 "경험 문장"으로 나눈다 (검색 전)
@@ -51,6 +52,7 @@ export type PickInput = {
   situation: string | null;
   emotion: EmotionId;
   directionAsk: string; // 고른 방향을 풀어 쓴 말 (pickMovie.ts의 DIRECTION_ASK)
+  direction?: DirectionId; // 고른 방향. 있으면 그 감정 화면의 칩 문구(고른 것·고르지 않은 것)를 AI에게 알려 준다(wish.ts)
   liked?: string[]; // 본 뒤 '좋아졌어요'라고 한 영화 제목(12/3). 지금 마음에 맞는 영화 중 결이 비슷하면 앞세우게 한다
   // 영화 표(RAG)는 프로필 글 3종, 예전 엔진(localEngine.ts)은 줄거리·장르·한 줄 소개를 준다
   movies: ({ title: string; year: number | null } & (
@@ -136,20 +138,23 @@ function trimRepeatedTime(ranked: Ranked[]): Ranked[] {
 // "공감 + 응원·한마디 또는 권하는 짧은 이유"(지금 것)는 '당신' 0건·과정 설명 0건으로 더 자연스러웠다. 줄표(—)는 둘 다 0건이었다.
 // 처음 문구 "이 영화들을 권하는"을 따라 "웃을 수 있는 영화들과 쉬어요"처럼 여러 편을 가리켰는데, 화면에는 1편만 보인다(11/29 QA 14건 중 약 9건).
 // 그래서 영화를 한 편으로 말하게 한다. 임시 로직의 건네는 말(pickMovie.ts)도 같은 줄(ONE_MOVIE_RULE)을 쓴다.
-export const ONE_MOVIE_RULE = `사용자에게는 영화 한 편만 보여 주므로, 영화는 한 편으로 말한다(예: "이 영화", "편하게 웃을 수 있는 영화").`;
+export const ONE_MOVIE_RULE = `사용자에게는 영화 한 편만 보여 주므로, 영화는 한 편으로 말한다(예: "이 영화").`;
+// 예시에 "편하게 웃을 수 있는 영화"가 있었는데, 어떤 방향을 골라도 지시문에 들어가 "웃으며"가 따라 나왔다(12/9 태오 QA: 쉬기를 골랐는데 "웃으며 볼 수 있어요"). 방향이 드러나는 예시는 넣지 않는다
 const MESSAGE_RULE = `먼저 사용자의 마음에 공감하고, 이어서 응원이나 사람처럼 건네는 가벼운 한마디, 또는 이 영화를 권하는 짧은 이유를 적는다.
 ${ONE_MOVIE_RULE}
 무엇을 빼거나 골랐는지, 어떤 기준·순서로 골랐는지 같은 고르는 과정은 말하지 않는다. 줄표(—)는 쓰지 않는다.`;
 const PICK_SYSTEM = `너는 지금 기분에 맞는 영화를 골라 주는 큐레이터다. 반드시 JSON 하나로만 답한다.
 아래 후보 목록의 영화만 고를 수 있다. 번호로 답한다. 목록에 없는 영화는 고르지 않는다.
 사용자의 감정과 원하는 것에 어울리는 순서대로 정확히 ${RANKED}편을 고른다.
+${WISH_RANK_RULE}
 사용자가 애니메이션이나 아이와 볼 영화를 말하지 않았다면, 비슷하게 어울릴 때 실사 영화를 앞에 둔다.
-각 영화: n(후보 번호), title(그 번호의 영화 제목을 목록 그대로), pick_reason(이 영화를 추천하는 이유, 사용자 기분 기준 해요체 한 문장),
+각 영화: n(후보 번호), title(그 번호의 영화 제목을 목록 그대로), pick_reason(이 영화가 사용자가 고른 말에 어떻게 맞는지, 해요체 한 문장),
 skip_reason(1위는 빈 문자열. 2~5위는 사용자가 원하는 것에 비춰 이 영화가 덜 맞는 까닭 하나를 그 영화의 글로 쓴다. 해요체, 30자 안팎, 제목 없이. 화면에 "〈제목〉 이유"로 붙어 보인다).
 두 이유 모두 그 영화의 글에 있는 내용으로만 쓴다.
 message: 사용자에게 건네는 말 한두 문장. 해요체. 영화 제목은 넣지 않는다.
 ${MESSAGE_RULE}
 사용자가 겪은 일을 그대로 되풀이해 쓰지 않는다.
+${WISH_RULE}
 이유는 반드시 그 번호의 영화 글만 보고 쓴다. 다른 번호 영화의 내용과 섞지 않는다.
 형식: {"message": "...", "ranked": [{"n": 1, "title": "", "pick_reason": "", "skip_reason": ""}]}`;
 
@@ -175,8 +180,8 @@ export async function pickRanked(input: PickInput, timeoutMs: number): Promise<{
   const careLine = TENDER.includes(input.emotion) ? "\n(고르는 기준, 사용자에게 말하지 않는다) 글에 폭행·학대 장면이 직접 드러나는 영화는 고르지 않는다." : "";
   // 좋았던 영화는 참고만 한다: 지금 감정·원하는 것에 맞는지가 먼저고, 비슷한 후보끼리 견줄 때 결이 닮은 쪽을 앞세운다 (12/3)
   const likedLine = input.liked?.length ? `\n예전에 보고 좋았다고 한 영화: ${input.liked.join(", ")} (지금 마음에 맞는 후보 중 이 영화들과 결이 비슷하면 조금 앞세운다)` : "";
-  const user = `사용자의 감정: ${input.feel} (${input.emotion})\n${input.situation ? `사용자의 상황: ${input.situation}\n` : ""}원하는 것: ${input.directionAsk}${careLine}${likedLine}\n\n후보 목록\n${list}`;
-  const raw = await chatJson<{ message?: unknown; ranked?: unknown }>(PICK_SYSTEM, user, 1100, timeoutMs, PICK_EFFORT);
+  const user = `사용자의 감정: ${input.feel} (${input.emotion})\n${input.situation ? `사용자의 상황: ${input.situation}\n` : ""}원하는 것: ${input.directionAsk}${input.direction ? wishLines(input.emotion, input.direction) : ""}${careLine}${likedLine}\n\n후보 목록\n${list}`;
+  const raw = await chatJson<{ message?: unknown; ranked?: unknown }>(PICK_SYSTEM, user, 1300, timeoutMs, PICK_EFFORT);
 
   if (typeof raw.message !== "string" || !Array.isArray(raw.ranked)) throw new AiError("invalid");
   const seen = new Set<number>();

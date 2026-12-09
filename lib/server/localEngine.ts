@@ -1,11 +1,12 @@
 import "server-only";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import type { DirectionId, OttId, RecommendRequest } from "@/types/api";
+import { EMOTION_DIRECTIONS, type DirectionId, type OttId, type RecommendRequest } from "@/types/api";
+import { touchesAny } from "./care";
 import { coupangOf, ottsOf } from "./tmdb";
 import { AiError, BudgetError, aiReady } from "./openai";
 import { pickRanked, SKIP_REASON_FALLBACK, splitText, type Ranked } from "./ragAi";
-import { AI_CANDIDATES, SAMPLE_POOL, TENDER } from "./ragConstants";
+import { AI_CANDIDATES, TENDER } from "./ragConstants";
 import type { RagCandidate, RagResult } from "./recommendRag";
 
 // 예전 엔진(movie_film, 2026-11-12): 영화 6,682편을 파일 하나에 담아 두고 메모리에서 찾는다.
@@ -34,6 +35,11 @@ const WANTS_ANI = /애니|만화|아이(랑|와|들|하고)|애들|조카|어린
 const ANI_MAX = 2;
 // AI가 고른 5편 뒤에 예비 후보를 붙여 이 편수까지 채운다. pickMovie가 확인하는 최대 편수(CANDIDATES 8)와 같다
 const BACKUP_TO = 8;
+// AI에게 보여 줄 12편을 뽑는 위쪽 후보 수. 한 영화가 AI 앞에 놓일 확률은 많아야 AI_CANDIDATES / SAMPLE_POOL이다.
+// 30편일 때는 40%였고, AI는 눈에 띄는 영화가 보이면 거의 늘 그 영화를 1위로 골라서
+// 같은 칩을 고른 사람의 절반 가까이가 같은 영화를 받았다(12/9 실측: 26개 칩 중 4~5개가 40% 초과, 최고 63%).
+// 통과선은 "같은 영화를 받는 사람이 40%를 넘지 않는다"(12/9 태오). 48편이면 확률이 25%라 여유가 있다. 고르게 섞어야 이 확률이 지켜진다(아래 shuffle).
+const SAMPLE_POOL = 48;
 // 예비 후보의 추천 이유(결과 화면에서 그 후보로 바꿔 볼 때 보인다). AI가 쓰지 않았으므로 어느 영화에나 맞는 말로 둔다
 const BACKUP_PICK_REASON = "지금 마음에 어울릴 만한 영화예요.";
 
@@ -49,6 +55,8 @@ type LocalMovie = {
   votes?: number;
   // 미리 계산한 방향 점수(0~1, 규칙·기준 문장으로 만듦, LLM 없음). 22,251편 데이터부터 있다
   dir?: Partial<Record<DirectionId, number>>;
+  // 피할 소재 규칙(care.ts)에 걸리는 TMDB 키워드만 미리 적어 둔 것(scripts/movies/add-avoid-keywords.mjs). 걸리는 게 없는 영화에는 칸이 없다
+  ak?: string[];
 };
 
 type LocalFile = { model: string; dims: number; count: number; movies: LocalMovie[]; vectorsFile: string; vectorFormat: string };
@@ -84,6 +92,16 @@ function getOttMap() {
   return ottMap;
 }
 
+/**
+ * 미리 모은 OTT 정보로 본 "볼 수 있는 영화"인가.
+ * OTT를 골랐으면 그 OTT 중 하나에 있어야 하고, 안 골랐으면("상관없어요") 국내 OTT 어디든 하나에 있으면 된다.
+ * 쿠팡플레이는 TMDB 목록에 없어 따로 맞춰 둔 파일(coupang-matched.json)로 본다(onCoupang).
+ */
+export function watchable(otts: OttId[] | undefined, onCoupang: boolean, myOtt: OttId[]): boolean {
+  if (!myOtt.length) return (otts?.length ?? 0) > 0 || onCoupang;
+  return (otts?.some((o) => myOtt.includes(o)) ?? false) || (onCoupang && myOtt.includes("coupang"));
+}
+
 export const localReady =() => process.env.RECOMMEND_ENGINE === "local" && aiReady();
 
 async function embed(text: string, timeoutMs: number): Promise<number[]> {
@@ -115,7 +133,19 @@ const RERANK_POOL = 400;
 const W_DIR = 0.5;
 const W_SIM = 0.35;
 const W_FAME = 0.1;
-export function rerankByDirection(scored: { m: LocalMovie; score: number }[], direction: DirectionId): void {
+// 고른 칩보다 함께 보인 다른 칩에 더 어울리는 영화는 그 차이만큼 방향 점수를 깎는다 (12/9 태오 QA).
+// 왜: 방향 점수는 칩끼리 같이 움직이는 쌍이 있다(37,856편 기준 상관: 쉬기–웃기 0.73, 울기–머물기 0.79, 위로–머물기 0.73, 위로–울기 0.70).
+//     고른 칩 점수만 보면 "쉬고 싶어요"에 쉬기 0.63·웃기 0.99인 코미디가 1위로 올라온다. 사용자는 "웃고 싶어요"를 보고도 고르지 않았다.
+//     고치기 전 실측(55건): 추천작의 24%가 옆 칩 점수가 더 높은 영화였고, 지침(쉬기)은 3건 중 2건이었다.
+// 깎는 기준은 그 감정 화면에 함께 보인 칩이다(감정마다 다르다: 지침의 쉬기는 웃기·힘, 무기력의 쉬기는 힘·몰입과 견준다).
+// 고른 칩 점수가 더 높거나 같으면 깎지 않는다. 두 칩에 모두 어울리는 영화(쉬기 0.93·웃기 0.82)는 그대로 남는다.
+const W_OTHER = 1;
+export function directionFit(dir: Partial<Record<DirectionId, number>> | undefined, direction: DirectionId, others: DirectionId[]): number {
+  const mine = dir?.[direction] ?? 0;
+  const best = others.reduce((hi, d) => Math.max(hi, dir?.[d] ?? 0), 0);
+  return mine - W_OTHER * Math.max(0, best - mine);
+}
+export function rerankByDirection(scored: { m: LocalMovie; score: number }[], direction: DirectionId, others: DirectionId[] = []): void {
   const pool = scored.slice(0, RERANK_POOL);
   if (!pool.length || pool.every((s) => s.m.dir?.[direction] == null)) return; // 예전 데이터(방향 점수 없음)면 그대로
   const hi = pool[0].score;
@@ -124,7 +154,7 @@ export function rerankByDirection(scored: { m: LocalMovie; score: number }[], di
   const final = new Map(
     pool.map((s) => [
       s,
-      W_DIR * (s.m.dir?.[direction] ?? 0) + W_SIM * ((s.score - lo) / span) + W_FAME * Math.min(1, Math.log10((s.m.votes ?? 0) + 1) / 4),
+      W_DIR * directionFit(s.m.dir, direction, others) + W_SIM * ((s.score - lo) / span) + W_FAME * Math.min(1, Math.log10((s.m.votes ?? 0) + 1) / 4),
     ]),
   );
   // 뒤에서 12편을 점수 순으로 다시 늘어놓으므로 점수도 새 값으로 바꿔 둔다
@@ -208,7 +238,29 @@ async function onMyOtt(ranked: { m: LocalMovie; score: number }[], myOtt: OttId[
   return found.slice(0, SAMPLE_POOL);
 }
 
-export async function localCandidates(req: RecommendRequest, directionAsk: string, startedAt: number, deadline: number): Promise<RagResult> {
+/**
+ * 고르게 섞는다(피셔-예이츠). 전에는 sort(() => Math.random() - 0.5)로 섞었는데 이 방식은 고르지 않다:
+ * 원래 앞에 있던 것이 앞에 남기 쉬워서, 30편 중 12편을 뽑을 때 점수 1위 영화가 뽑힐 확률이 40%가 아니라 52%였다(12/9, 2만 번 실측).
+ * 그래서 같은 칩을 고른 사람의 절반이 같은 영화를 받았다.
+ */
+export function shuffle<T>(list: T[], rnd: () => number = Math.random): T[] {
+  const out = [...list];
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(rnd() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
+
+/** 영화에 미리 적어 둔 키워드(ak)가 이 요청에서 피할 소재에 걸리는지. 칸이 없는 영화는 걸리는 게 없는 영화다 */
+export function touchesAvoided(ak: string[] | undefined, avoid: string[]): boolean {
+  return !!ak && avoid.length > 0 && touchesAny(ak, avoid);
+}
+
+// avoid: 이 요청에서 피할 소재 키워드(pickMovie.ts가 정한다: 늘 피하는 것 + 마음이 약한 감정의 어두운 소재 + 문장에서 읽은 조심할 상황).
+// AI에게 보여 주기 전에 거른다 (12/9 태오 QA). 전에는 AI가 고른 뒤에 TMDB 키워드로 걸러서, 빠진 자리를 AI가 본 적 없는 예비 후보가 채웠고
+// 그 후보의 탈락 이유에 기본 문구가 붙었다(지침·무기력 + 쉬기 20건 중 13건). pickMovie의 뒤쪽 확인은 그대로 둔다(데이터가 낡았을 때의 안전망).
+export async function localCandidates(req: RecommendRequest, directionAsk: string, startedAt: number, deadline: number, avoid: string[] = []): Promise<RagResult> {
   void startedAt;
   const { movies, q: mq, scales } = getStore();
 
@@ -233,6 +285,7 @@ export async function localCandidates(req: RecommendRequest, directionAsk: strin
   for (let i = 0; i < movies.length; i++) {
     const m = movies[i];
     if (seen.has(m.id) || m.genres.some((g) => harsh.includes(g))) continue;
+    if (touchesAvoided(m.ak, avoid)) continue;
     let dot = 0;
     const base = i * DIMS;
     for (let d = 0; d < DIMS; d++) dot += q[d] * mq[base + d];
@@ -243,12 +296,14 @@ export async function localCandidates(req: RecommendRequest, directionAsk: strin
   // OTT를 골랐으면 고르기 AI에게 보여 주기 전에 그 OTT에 있는 영화로만 좁힌다. 다른 OTT로 넓히지 않는다(12/2 태오:
   // "고른 OTT 안에서 추천하는 게 당연하다"). 좁히지 않으면 AI가 고른 5편 중 여럿이 고른 OTT에 없어 빠지고 "왜 후보에 넣었지?"가 된다.
   // 미리 모은 OTT 정보가 있으면 방향 점수로 다시 매기기 전에 전체에서 좁혀, 다시 매기는 400편도 모두 내 OTT 영화가 되게 한다.
-  const map = req.my_ott.length ? getOttMap() : null;
-  const wantCoupang = req.my_ott.includes("coupang");
-  const pool = map
-    ? scored.filter((s) => map[String(s.m.id)]?.some((o) => req.my_ott.includes(o)) || (wantCoupang && coupangOf(s.m.id) !== null))
-    : scored;
-  rerankByDirection(pool, req.direction);
+  // OTT를 안 골랐어도("상관없어요") 국내 OTT 어디에도 없는 영화는 후보에서 뺀다 (12/9 태오 QA).
+  // 왜: 37,856편 중 16,413편(43%)은 국내 OTT가 없다. 이 영화를 AI가 1위로 고르면 뒤의 확인에서 빠지고 2위 이하가 추천작이 되는데,
+  //     건네는 말은 1위 영화를 보고 쓴 것이라 어긋나고, 빠진 1위는 탈락 이유가 없어 기본 문구("이번엔 다른 영화가…")가 붙었다.
+  //     고치기 전 실측(OTT 안 고름 12건): AI가 고른 60편 중 18편이 국내 OTT 없음으로 빠졌고, AI 1위가 그대로 추천된 건 8건이었다.
+  //     OTT를 고른 경우(12건)는 이미 좁혀 와서 12건 모두 AI 1위가 추천됐다. 그래서 안 고른 경우도 같은 방식으로 좁힌다.
+  const map = getOttMap();
+  const pool = map ? scored.filter((s) => watchable(map[String(s.m.id)], coupangOf(s.m.id) !== null, req.my_ott)) : scored;
+  rerankByDirection(pool, req.direction, EMOTION_DIRECTIONS[req.emotion].options.filter((d) => d !== req.direction));
   boostLiked(pool, req.liked ?? []);
   // 싫어요 때문에 위쪽에서 빠진 수(GA excluded_count)를 센 뒤 뺀다
   const excludedCount = pool.slice(0, SAMPLE_POOL).filter((s) => disliked.has(s.m.id)).length;
@@ -257,11 +312,11 @@ export async function localCandidates(req: RecommendRequest, directionAsk: strin
   if (req.my_ott.length && top.length === 0) return { kind: "error", error: "no_provider" };
   if (top.length < (req.my_ott.length ? 1 : MIN_MINE)) return { kind: "fallback", reason: `local-pool:${top.length}` };
 
-  // 같은 문장에 늘 같은 영화가 나오지 않게, 위쪽 30편 중 12편을 무작위로 골라 점수 순으로 보여 준다.
+  // 같은 문장에 늘 같은 영화가 나오지 않게, 위쪽 SAMPLE_POOL편 중 12편을 무작위로 골라 점수 순으로 보여 준다.
   // 애니메이션은 사용자가 바랄 때(애니·만화·아이와 함께)만 넉넉히 넣고, 아니면 12편 중 ANI_MAX편까지만 넣는다.
   // 넣는 수를 막지 않았더니 '쉬고 싶어요'·'웃고 싶어요'에서 추천 20번 중 11번이 애니메이션이었다(12/2 평가, 태오 지적).
   const wantsAni = WANTS_ANI.test(req.text);
-  const shuffled = [...top].sort(() => Math.random() - 0.5);
+  const shuffled = shuffle(top);
   const isAni = (s: { m: LocalMovie }) => s.m.genres.includes("애니메이션");
   const chosen: typeof top = [];
   let aniCount = 0;
@@ -288,6 +343,7 @@ export async function localCandidates(req: RecommendRequest, directionAsk: strin
         situation: split.failed ? null : split.situation,
         emotion: req.emotion,
         directionAsk,
+        direction: req.direction,
         liked: (req.liked ?? []).map((s) => s.title),
         movies: shown.map((m) => ({
           title: m.title,

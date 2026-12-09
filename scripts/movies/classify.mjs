@@ -154,6 +154,15 @@ export function classify(m, exaoneThemes = []) {
   if (anyG("액션")) raw.stay -= 2;
   if (heavy) (raw.shift -= 1.5), (raw.think += 1), (raw.energy -= 1);
   if ((m.runtime ?? 100) > 140) raw.rest -= 1;
+  // 쉬기는 "잔잔한 영화"다 (12/9 태오 결정). 전에는 코미디에 가장 큰 점수(1.5)를 줘서 쉬기와 웃기 점수가 같이 움직였고(상관 0.73),
+  // "아무 생각 없이 쉬고 싶어요"를 고른 사람에게 웃기 점수가 더 높은 소동극이 추천됐다.
+  // 잔잔함은 분위기 점수(위 MOODS)를 그대로 쓴다. 시끄럽거나(액션·소동극) 무겁거나(깊은 무게·죽음 소재·먹먹함) 하면 쉬는 영화가 아니다.
+  if (moods.includes("잔잔함")) raw.rest += 1;
+  if (moods.includes("먹먹함") || moods.includes("씁쓸함")) raw.rest -= 1.5;
+  if (anyG("액션")) raw.rest -= 2;
+  if (heavy) raw.rest -= 2;
+  if (deathTheme) raw.rest -= 2;
+  if (/parody|spoof|slapstick|farce|absurd|buddy comedy/.test(kw)) raw.rest -= 1;
   const rule = Object.fromEntries(DIRECTIONS.map((x) => [x, Math.round(Math.min(1, Math.max(0, raw[x] / 4)) * 100) / 100]));
 
   return {
@@ -174,7 +183,8 @@ const DIR_RULES = {
   comfort: { genres: { 가족: 1, 드라마: 0.5 }, kw: /heartwarming|friendship|feel-good|kindness|healing|found family|small town|neighbor/, kwPts: 2 },
   shift: { genres: { 모험: 2, 판타지: 1.5, 코미디: 1, SF: 1, 액션: 0.5 }, kw: /road trip|journey|magic|adventure|travel/, kwPts: 1.5 },
   stay: { genres: { 드라마: 1, 로맨스: 1 }, kw: /slice of life|loneliness|everyday life|melancholy|nostalgia|first love|coming of age/, kwPts: 2 },
-  rest: { genres: { 코미디: 1.5, 가족: 0.5, 로맨스: 0.5 }, kw: /feel-good|food|cooking|slice of life|light-hearted|lighthearted/, kwPts: 1.5 },
+  // 쉬기 = 잔잔한 영화(12/9 태오). 코미디 점수를 뺐다(웃기와 구분). 조용한 일상·음식·자연 같은 낱말에 점수를 준다
+  rest: { genres: { 드라마: 1, 가족: 0.5, 로맨스: 0.5, 다큐멘터리: 0.5, 음악: 0.5 }, kw: /(^|\| )(slice of life|everyday life|daily life|routine|quiet|countryside|rural area|rural|village|seaside town|small town|seasons|cooking|gastronomy|japanese cuisine|relaxation|meditative|healing|feel-good|light-hearted|lighthearted)( \||$)/, kwPts: 2.5 },
   energy: { genres: { 음악: 1, 액션: 0.5 }, kw: /underdog|sports|inspirational|overcoming|perseverance|competition|training|coach|dance|olympics|teamwork/, kwPts: 2.5 },
   laugh: { genres: { 코미디: 3 }, kw: /parody|spoof|slapstick|satire|buddy comedy|farce|absurd/, kwPts: 1.5 },
   vent: { genres: { 액션: 2, 서부: 1, 범죄: 0.5 }, kw: /revenge|vigilante|martial arts|one man army|justice|superhero|shootout|kung fu/, kwPts: 2 },
@@ -188,7 +198,7 @@ export const ANCHORS = {
   comfort: ["다정한 사람들이 서로를 보듬는 따뜻한 영화", "지친 마음을 다독여 주는 힐링 영화", "작은 친절과 우정이 마음을 데워 주는 이야기"],
   shift: ["현실을 잊고 새로운 세계로 떠나는 신나는 모험", "기분 전환이 되는 밝고 경쾌한 영화", "색다른 볼거리로 머리를 환기해 주는 영화"],
   stay: ["쓸쓸하고 복잡한 마음에 조용히 공감해 주는 영화", "외로움과 일상의 감정을 섬세하게 그린 잔잔한 이야기", "설레는 마음을 그대로 이어 가게 하는 로맨스"],
-  rest: ["아무 생각 없이 편하게 볼 수 있는 가벼운 영화", "부담 없이 흘려 보기 좋은 소소한 영화", "맛있는 음식과 느긋한 일상이 나오는 편안한 영화"],
+  rest: ["잔잔하고 평화로운 일상을 담은 조용한 영화", "큰 사건 없이 느긋하게 흘러가는 편안하고 소소한 영화", "맛있는 음식과 느긋한 일상이 나오는 편안한 영화"],
   energy: ["포기하지 않고 꿈을 향해 도전하는 약자의 성장 이야기", "스포츠와 훈련으로 한계를 넘어서는 감동 실화", "다시 해 볼 힘과 용기를 주는 영화"],
   laugh: ["처음부터 끝까지 빵빵 터지는 코미디", "엉뚱한 인물들이 벌이는 유쾌한 소동극", "가볍게 웃을 수 있는 재치 있는 영화"],
   vent: ["악당을 통쾌하게 응징하는 복수극", "시원한 액션으로 스트레스가 풀리는 영화", "억울한 사람이 정의를 되찾는 사이다 이야기"],
