@@ -36,7 +36,7 @@ export async function splitText(text: string, emotion: EmotionId, timeoutMs: num
   let raw: { feel?: unknown; situation?: unknown; care?: unknown };
   try {
     // 짧은 정리 작업이라 추론(생각하는 단계)을 끈다. 켜면 1초 넘게 더 걸린다
-    raw = await chatJson(SPLIT_SYSTEM, `사용자 문장: ${text}\n감정: ${emotion}`, 300, timeoutMs, "none");
+    raw = await chatJson("rag.split", SPLIT_SYSTEM, `사용자 문장: ${text}\n감정: ${emotion}`, 300, timeoutMs, "none");
   } catch (e) {
     if (e instanceof AiError) return fallback;
     throw e;
@@ -181,7 +181,7 @@ export async function pickRanked(input: PickInput, timeoutMs: number): Promise<{
   // 좋았던 영화는 참고만 한다: 지금 감정·원하는 것에 맞는지가 먼저고, 비슷한 후보끼리 견줄 때 결이 닮은 쪽을 앞세운다 (12/3)
   const likedLine = input.liked?.length ? `\n예전에 보고 좋았다고 한 영화: ${input.liked.join(", ")} (지금 마음에 맞는 후보 중 이 영화들과 결이 비슷하면 조금 앞세운다)` : "";
   const user = `사용자의 감정: ${input.feel} (${input.emotion})\n${input.situation ? `사용자의 상황: ${input.situation}\n` : ""}원하는 것: ${input.directionAsk}${input.direction ? wishLines(input.emotion, input.direction) : ""}${careLine}${likedLine}\n\n후보 목록\n${list}`;
-  const raw = await chatJson<{ message?: unknown; ranked?: unknown }>(PICK_SYSTEM, user, 1300, timeoutMs, PICK_EFFORT);
+  const raw = await chatJson<{ message?: unknown; ranked?: unknown }>("rag.pick", PICK_SYSTEM, user, 1300, timeoutMs, PICK_EFFORT);
 
   if (typeof raw.message !== "string" || !Array.isArray(raw.ranked)) throw new AiError("invalid");
   const seen = new Set<number>();
