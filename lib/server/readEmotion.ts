@@ -44,7 +44,7 @@ export async function readEmotion(text: string, skipCrisis = false): Promise<Emo
   const unknown: EmotionSuccess = { ok: true, emotion: null, direction_guess: null, keywords: [] };
   let raw: Raw;
   try {
-    raw = await chatJson<Raw>(SYSTEM, text, 400, AI_TIMEOUT_MS);
+    raw = await chatJson<Raw>("emotion.read", SYSTEM, text, 400, AI_TIMEOUT_MS);
   } catch (e) {
     if (e instanceof BudgetError) throw e;
     if (e instanceof AiError) return unknown;

@@ -109,7 +109,7 @@ async function getCandidates(req: RecommendRequest, avoidThemes: string[], deadl
     }
     try {
       // 다시 묻는 호출도 남은 시간보다 오래 기다리지 않는다
-      const raw = await chatJson<AiOut>(systemPrompt(avoidThemes), user, 1500, Math.min(AI_TIMEOUT_MS, left), CANDIDATE_EFFORT);
+      const raw = await chatJson<AiOut>("pick.fallback", systemPrompt(avoidThemes), user, 1500, Math.min(AI_TIMEOUT_MS, left), CANDIDATE_EFFORT);
       const out = parse(raw);
       if (out) return { ok: true as const, ...out };
       failure = "ai_invalid";

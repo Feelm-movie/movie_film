@@ -5,6 +5,7 @@ import { EMOTION_DIRECTIONS, type DirectionId, type OttId, type RecommendRequest
 import { touchesAny } from "./care";
 import { coupangOf, ottsOf } from "./tmdb";
 import { AiError, BudgetError, aiReady } from "./openai";
+import { logUsage, readReplay, replayPath, writeReplay } from "./aiUsage";
 import { pickRanked, SKIP_REASON_FALLBACK, splitText, type Ranked } from "./ragAi";
 import { AI_CANDIDATES, TENDER } from "./ragConstants";
 import type { RagCandidate, RagResult } from "./recommendRag";
@@ -104,25 +105,38 @@ export function watchable(otts: OttId[] | undefined, onCoupang: boolean, myOtt: 
 
 export const localReady =() => process.env.RECOMMEND_ENGINE === "local" && aiReady();
 
+const EMBED_URL = "https://api.openai.com/v1/embeddings";
+
 async function embed(text: string, timeoutMs: number): Promise<number[]> {
-  let res: Response;
-  try {
-    res = await fetch("https://api.openai.com/v1/embeddings", {
-      method: "POST",
-      headers: { "content-type": "application/json", authorization: `Bearer ${process.env.OPENAI_API_KEY}` },
-      body: JSON.stringify({ model: MODEL, input: text, dimensions: DIMS }),
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-  } catch (e) {
-    throw new AiError(e instanceof Error && e.name === "TimeoutError" ? "timeout" : "network");
+  const body = { model: MODEL, input: text, dimensions: DIMS };
+  const startedAt = Date.now();
+  // 측정용 응답 저장(aiUsage.ts, 내 PC에서만): 같은 문장을 이미 벡터로 받아 둔 적이 있으면 OpenAI를 부르지 않는다
+  const replayFile = replayPath(EMBED_URL, MODEL, body);
+  let data = await readReplay(replayFile);
+  const replayed = data !== undefined;
+  if (!replayed) {
+    let res: Response;
+    try {
+      res = await fetch(EMBED_URL, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${process.env.OPENAI_API_KEY}` },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+    } catch (e) {
+      throw new AiError(e instanceof Error && e.name === "TimeoutError" ? "timeout" : "network");
+    }
+    if (!res.ok) {
+      const errBody = await res.text();
+      if (res.status === 402 || /insufficient_quota|billing/i.test(errBody)) throw new BudgetError(errBody.slice(0, 200));
+      throw new AiError(`embed http ${res.status}`);
+    }
+    data = await res.json();
   }
-  if (!res.ok) {
-    const body = await res.text();
-    if (res.status === 402 || /insufficient_quota|billing/i.test(body)) throw new BudgetError(body.slice(0, 200));
-    throw new AiError(`embed http ${res.status}`);
-  }
-  const vec: unknown = (await res.json())?.data?.[0]?.embedding;
+  logUsage("embed.local", MODEL, data, startedAt, replayed);
+  const vec: unknown = (data as { data?: { embedding?: unknown }[] } | null)?.data?.[0]?.embedding;
   if (!Array.isArray(vec) || vec.length !== DIMS) throw new AiError("embed empty");
+  if (!replayed) await writeReplay(replayFile, data);
   return vec as number[];
 }
 
