@@ -233,12 +233,12 @@ feelm은 사용자가 자기 상태를 한 줄로 쓰거나 예시 칩을 누르
 | 5 | `result_view` | 결과 화면이 보임 | `emotion`, `movie_id` |
 | 6 | `candidates_expand` | "다른 후보" 펼침 | |
 | 6 | `ott_click` | "보러 가기" 또는 OTT 로고 클릭 | `provider`, `movie_id`, `recommendation_id`, `is_first_click`(이 추천에서 첫 클릭인지), `is_my_ott`, `seconds_since_landing`, `link_type`(play/search/detail/tmdb — 검토 결과에 따라) |
-| 7 | `feedback_like` / `feedback_dislike` | 좋아요/싫어요 | `emotion`, `movie_id` |
+| 7 | `feedback_like` / `feedback_dislike` | 좋아요/싫어요 | `emotion`, `direction`, `recommendation_id`, `movie_id` |
 | 4 | (추가 값) `recommend_success`에 `excluded_count` | 싫어요 목록으로 뺀 후보 수 | `excluded_count` |
-| 7 | `retry_click` | 다시 추천받기 | |
+| 7 | `retry_click` | 다시 추천받기 | `rec_index`, `emotion`, `direction`, `recommendation_id`, `movie_id` |
 | 8 | `watched_click` | 다 봤어요 | |
-| 8 | `review_prompt_shown` | 재방문 시 후기 질문 노출 | |
-| 9 | `review_submit` | 후기 제출 | `after_mood` |
+| 8 | `review_prompt_shown` | 재방문 시 후기 질문 노출 | `movie_id`, `recommendation_id`, `emotion`, `direction`(그 영화를 추천받았을 때의 값. 12/12 전에 보러 가기를 누른 영화는 없음) |
+| 9 | `review_submit` | 후기 제출 | `after_mood`(bad/okay/good/not_yet), `movie_id`, `recommendation_id`, `emotion`, `direction`(그 영화를 추천받았을 때의 값. 12/12 전에 보러 가기를 누른 영화는 없음) |
 | - | ~~`crisis_shown`~~ | 위기 표현으로 상담 안내 화면을 보여줌 | **GA로 보내지 않음.** 서버가 날짜별 횟수만 셈 (위 "위기 표현 처리") |
 
 - **모든 이벤트에 `app_version`**을 함께 보내 버전별로 숫자를 나눠 본다. **11/26 첫 배포부터 `v1`** (1.10, Vercel 환경변수 `NEXT_PUBLIC_APP_VERSION`. 배포할 때 박히는 값이라 바꾸면 다시 배포해야 적용됨). `v0`·`v1-dev`는 쓰지 않는다.
@@ -268,6 +268,9 @@ GA4 "유입경로 탐색(Funnel exploration)" 보고서로 1 → 3(`recommend_re
 | 추천 대기 시간 | `client_wait_ms` 중앙값 / 상위 10% (서버 안쪽은 `latency_ms`로 따로 봄) | 목표: `cold_start=false` 요청 기준 중앙값 6초 이내. `cold_start=true` 요청은 따로 집계 |
 | 만족도 | 좋아요 ÷ (좋아요+싫어요) | 1편이 기분에 맞았는지 |
 | 다시 추천률 | `retry_click` ÷ `result_view` | 높으면 1편 선택이 자주 빗나간다는 뜻 |
+| 칩별 적중률 (12/12 추가) | 방향(`direction`)별로, `ott_click`이 있는 추천 ÷ `recommend_success` (`recommendation_id`로 잇는다) | 어느 방향 칩의 추천이 약한지 찾아 먼저 고친다. 추천이 100건쯤 모인 칩부터 본다. 처음에는 감정을 묶고 방향 10가지로만 본다 |
+| 칩별 다시 추천률 (12/12 추가) | 방향(`direction`)별 `retry_click` ÷ `result_view` | 어느 칩에서 1편이 자주 빗나가는지 |
+| 칩별 감정 효과 (12/12 추가) | 방향(`direction`)별 `after_mood=good` ÷ (`bad`+`okay`+`good`)인 `review_submit` | 본 뒤에 실제로 기분이 나아졌는지. 적중률의 보조 지표 |
 | 후보 펼침률 | `candidates_expand` ÷ `result_view` | 정성 장치에 관심이 있는지 |
 | 후기 응답률 | `review_submit` ÷ `recommend_success` | 감정 효과 점수를 켤 만큼 모이는지 |
 | 30일 재방문율 | GA 리텐션 | 다음 막힌 밤에 다시 떠올렸는지. 하린의 사용 빈도가 한 달 1~2번이라 7일이 아니라 30일로 봄 |
