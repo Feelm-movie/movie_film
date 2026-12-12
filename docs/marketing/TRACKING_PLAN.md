@@ -137,6 +137,9 @@
 | `result_view` | `recommendation_id`, `on_my_ott` | 실제로 본 추천 식별, 내 OTT 적중 여부별 결정률 |
 | `candidates_expand` | `emotion` | 감정별 후보 탐색률 |
 | `retry_click` | `emotion` | 감정별 다시 추천률 |
+| `retry_click` | `direction`, `recommendation_id`, `movie_id` (12/12) | 칩별 다시 추천률 |
+| `feedback_like` / `feedback_dislike` | `direction`, `recommendation_id` (12/12) | 칩별 좋아요 비율 |
+| `review_prompt_shown` / `review_submit` / `review_comment_submit` | `recommendation_id`, `emotion`, `direction` (12/12. 그 영화를 추천받았을 때의 값) | 칩별 감정 효과 |
 | `direction_shown` | `emotion_read` | AI 감정 읽기 실패 빈도 |
 | `direction_select` | `has_guess` | 짐작 적중률 분모 (짐작 없음과 짐작과 다르게 고름 구분) |
 

@@ -272,13 +272,14 @@ export const GA_EVENTS = [
   'result_view',
   'candidates_expand',
   'ott_click',
-  'feedback_like',
-  'feedback_dislike',
-  'retry_click',
+  'feedback_like',     // emotion·direction·recommendation_id·movie_id (12/12부터 direction·recommendation_id)
+  'feedback_dislike',  // 위와 같다
+  'retry_click',       // rec_index·emotion·direction·recommendation_id·movie_id (12/12부터 뒤 세 값)
   'opinion_click',     // "의견 남기기" 버튼 클릭. 같이 보내는 값 없음 (측정 계획서 v0.2 4-6)
   'watched_click',
+  // 만족도 카드 이벤트 셋은 12/12부터 그 영화를 추천받았을 때의 recommendation_id·emotion·direction도 보낸다(그 전에 보러 가기를 누른 영화는 값이 없다)
   'review_prompt_shown',
-  'review_submit',
+  'review_submit',     // after_mood(bad|okay|good|not_yet)·movie_id
   'review_comment_submit', // 한줄평 남기기. movie_id·after_mood·result(shown|held|rejected). 글 내용은 보내지 않는다
   'comment_report',        // 한줄평 신고. movie_id, reason
   // crisis_shown은 일부러 뺌: 위기 안내는 GA로 보내지 않고 서버가 날짜별 횟수만 센다 (설계 문서 1.10.2)

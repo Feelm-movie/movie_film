@@ -50,6 +50,8 @@ const labelOf = (r: Read, dir: DirectionId) =>
     ? copy.direction.unknownLabels[dir as keyof typeof copy.direction.unknownLabels]
     : ((copy.direction.labels[r.emotion] as Partial<Record<DirectionId, string>>)[dir] ?? copy.direction.anyLabels[dir]);
 type Choice = { emotion: EmotionId; direction: DirectionId };
+// 만족도 카드 이벤트에 붙이는 값: 그 영화를 추천받았을 때의 추천 번호·감정·방향 칩. 예전 기록에는 없어서 그때는 보내지 않는다(track이 undefined를 뺀다)
+const reviewContext = (w: Watched) => ({ recommendation_id: w.rec_id, emotion: w.emotion, direction: w.direction });
 // 오류 화면의 "다시 시도"가 어느 단계를 다시 할지 기억한다. again = "다른 영화 추천"으로 보낸 요청인지
 type Step = { kind: "emotion"; skipCrisisCheck?: boolean } | { kind: "recommend"; choice: Choice; emotionWaitMs: number; again?: boolean };
 
@@ -193,11 +195,11 @@ export default function HomeShell() {
     setReview(null);
   }, [review, storedAsked, saveAsked]);
   const reviewShown = useCallback(() => {
-    if (review) track("review_prompt_shown", { movie_id: review.id });
+    if (review) track("review_prompt_shown", { movie_id: review.id, ...reviewContext(review) });
   }, [review]);
   const answerReview = (mood: AfterMood) => {
     if (!review) return;
-    track("review_submit", { after_mood: mood, movie_id: review.id });
+    track("review_submit", { after_mood: mood, movie_id: review.id, ...reviewContext(review) });
     // 별로였다면 싫어요와 같이 다음 추천부터 뺀다. 좋아졌다면 다음 추천에서 결이 비슷한 영화를 조금 앞세운다.
     // 그저 그랬어요·아직 안 봤어요는 추천에 쓰지 않는다(GA 기록만)
     if (mood === "bad") {
@@ -212,7 +214,7 @@ export default function HomeShell() {
   // 한줄평 남기기 (docs/designs/comments-v1.md). GA에는 결과만 보내고 글 내용은 보내지 않는다
   const commentReview = async (mood: CommentMood, body: string) => {
     const r = await sendComment({ movie_id: review!.id, mood, body });
-    track("review_comment_submit", { movie_id: review!.id, after_mood: mood, result: r.ok ? r.status : "rejected" });
+    track("review_comment_submit", { movie_id: review!.id, after_mood: mood, result: r.ok ? r.status : "rejected", ...reviewContext(review!) });
     return r;
   };
   // 한줄평 신고. 누르는 즉시 그 줄은 화면에서 숨긴다(Result). 응답은 기다리지 않는다
@@ -569,7 +571,16 @@ export default function HomeShell() {
   // 다시 추천받기: 같은 감정·같은 방향으로 추천만 다시 받는다. 방향은 다시 묻지 않는다 (설계 문서 화면 3)
   const retry = () => {
     // 버튼을 누른 화면의 회차를 보낸다. 첫 추천 화면에서 누르면 1 (측정 계획서 4-1)
-    if (result) track("retry_click", { rec_index: recIndex.current, emotion: result.emotion });
+    // 어느 추천을 보고 다시 뽑았는지(추천 번호·방향 칩·영화)도 보낸다. 칩별 다시 뽑기 비율을 세는 데 쓴다 (12/12)
+    if (result) {
+      track("retry_click", {
+        rec_index: recIndex.current,
+        emotion: result.emotion,
+        direction: result.direction,
+        recommendation_id: result.recommendation_id,
+        movie_id: viewOf(result, swapId).movie.id, // 후보로 바꿨으면 바꾼 영화
+      });
+    }
     if (!lastChoice.current || !lastSent.current || inFlight.current) return;
     // 추천을 한 번 더 요청하는 것이므로 recommend_request도 보낸다. 빠지면 recommend_success가 요청보다 많아져
     // 추천 성공률(recommend_success ÷ recommend_request)이 100%를 넘는다
@@ -625,7 +636,12 @@ export default function HomeShell() {
     clicked.current.add(id);
     // 본 뒤 만족도 카드용으로 기억한다(3시간 뒤 다시 오면 묻는다)
     const m = viewOf(result, swapId).movie;
-    saveWatched(addWatched(cleanWatched(storedWatched), { id: m.id, title: m.title, poster: m.poster_path ?? null, at: Date.now() }));
+    saveWatched(
+      addWatched(cleanWatched(storedWatched), {
+        id: m.id, title: m.title, poster: m.poster_path ?? null, at: Date.now(),
+        rec_id: result.recommendation_id, emotion: result.emotion, direction: result.direction,
+      }),
+    );
   };
 
   // 하루 한도 화면의 "오늘 만난 영화"에서 보러 가기 (GA ott_click, from: today)
@@ -643,7 +659,12 @@ export default function HomeShell() {
       disliked.current = addSeen(disliked.current, { id: movie.id, title: movie.title }, MAX_DISLIKED);
       saveDisliked(disliked.current);
     }
-    track(kind === "like" ? "feedback_like" : "feedback_dislike", { emotion: result.emotion, movie_id: movie.id });
+    track(kind === "like" ? "feedback_like" : "feedback_dislike", {
+      emotion: result.emotion,
+      direction: result.direction,
+      recommendation_id: result.recommendation_id,
+      movie_id: movie.id,
+    });
   };
 
   // 고민했던 후보를 결과의 영화로 바꾼다. 처음 추천작을 다시 고르면 처음 결과로 돌아간다.

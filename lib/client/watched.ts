@@ -9,7 +9,11 @@ export const REVIEW_AFTER_MS = 3 * 60 * 60 * 1000; // 누른 뒤 이만큼 지�
 const MAX_WATCHED = 10;
 const MAX_ASKED = 50;
 
-export type Watched = { id: number; title: string; poster: string | null; at: number };
+// rec_id·emotion·direction: 이 영화를 추천받았을 때의 추천 번호·감정·방향 칩(12/12). 만족도를 칩별로 나눠 보려고 같이 기억한다.
+// 그 전에 저장된 기록과 "오늘 만난 영화"에서 누른 기록에는 없으므로 없어도 되는 값이다
+export type Watched = { id: number; title: string; poster: string | null; at: number; rec_id?: string; emotion?: string; direction?: string };
+
+const shortText = (x: unknown) => x === undefined || (typeof x === "string" && x.length > 0 && x.length <= 80);
 
 const valid = (w: unknown): w is Watched => {
   if (typeof w !== "object" || w === null) return false;
@@ -18,7 +22,8 @@ const valid = (w: unknown): w is Watched => {
     typeof id === "number" && Number.isInteger(id) && id > 0 &&
     typeof title === "string" && title.length > 0 && title.length <= 100 &&
     (poster === null || typeof poster === "string") &&
-    typeof at === "number" && Number.isFinite(at)
+    typeof at === "number" && Number.isFinite(at) &&
+    shortText((w as Record<string, unknown>).rec_id) && shortText((w as Record<string, unknown>).emotion) && shortText((w as Record<string, unknown>).direction)
   );
 };
 
@@ -30,7 +35,10 @@ export function cleanWatched(raw: unknown): Watched[] {
   for (const w of raw) {
     if (!valid(w) || ids.has(w.id)) continue;
     ids.add(w.id);
-    list.push({ id: w.id, title: w.title, poster: w.poster, at: w.at });
+    list.push({
+      id: w.id, title: w.title, poster: w.poster, at: w.at,
+      ...(w.rec_id ? { rec_id: w.rec_id } : {}), ...(w.emotion ? { emotion: w.emotion } : {}), ...(w.direction ? { direction: w.direction } : {}),
+    });
     if (list.length === MAX_WATCHED) break;
   }
   return list;
