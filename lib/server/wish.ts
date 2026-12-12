@@ -1,6 +1,6 @@
 import "server-only";
 import { copy } from "@/content/copy";
-import { EMOTION_DIRECTIONS, type DirectionId, type EmotionId } from "@/types/api";
+import { directionOptions, type DirectionId, type EmotionId } from "@/types/api";
 
 // 사용자가 방향 화면에서 실제로 본 말(칩 문구)을 AI에게 그대로 알려 준다 (12/9 태오).
 // 왜: "아무 생각 없이 쉬고 싶어요"를 골랐는데 고른 이유가 "편하게 웃으며 볼 수 있어요"로 나왔다. 옆 칩("웃고 싶어요")의 말이다.
@@ -9,22 +9,23 @@ import { EMOTION_DIRECTIONS, type DirectionId, type EmotionId } from "@/types/ap
 //  - 같은 방향 ID라도 감정마다 칩 문구가 다르다(comfort: 슬픔 "위로받고 싶어요" / 불안 "마음을 가라앉히고 싶어요").
 //    그래서 방향 ID가 아니라 그 감정 화면에 보인 문구를 쓴다. 화면 문구를 바꾸면 여기도 같이 바뀐다.
 //  - 함께 보였지만 고르지 않은 칩도 알려 준다. AI가 섞어 쓰는 말은 대개 바로 옆 칩의 말이다.
-const labelOf = (emotion: EmotionId, direction: DirectionId): string =>
-  (copy.direction.labels[emotion] as Partial<Record<DirectionId, string>>)[direction] ?? copy.direction.anyLabels[direction];
+//  - 감정을 못 읽었으면(read=false) 화면은 감정별 칩이 아니라 공통 칩 넷을 보여 준다. 그때 본 문구를 쓴다(12/12).
+const labelOf = (emotion: EmotionId, direction: DirectionId, read: boolean): string =>
+  ((read ? copy.direction.labels[emotion] : copy.direction.unknownLabels) as Partial<Record<DirectionId, string>>)[direction] ?? copy.direction.anyLabels[direction];
 
 export type Wish = { chosen: string; others: string[] };
 
 /** 그 감정의 방향 화면에서 고른 칩 문구와, 함께 보였지만 고르지 않은 칩 문구 */
-export function wishFor(emotion: EmotionId, direction: DirectionId): Wish {
+export function wishFor(emotion: EmotionId, direction: DirectionId, read = true): Wish {
   return {
-    chosen: labelOf(emotion, direction),
-    others: EMOTION_DIRECTIONS[emotion].options.filter((d) => d !== direction).map((d) => labelOf(emotion, d)),
+    chosen: labelOf(emotion, direction, read),
+    others: directionOptions(emotion, read).filter((d) => d !== direction).map((d) => labelOf(emotion, d, read)),
   };
 }
 
 /** AI에게 주는 사용자 메시지에 붙이는 줄 */
-export function wishLines(emotion: EmotionId, direction: DirectionId): string {
-  const w = wishFor(emotion, direction);
+export function wishLines(emotion: EmotionId, direction: DirectionId, read = true): string {
+  const w = wishFor(emotion, direction, read);
   return `\n사용자가 고른 말: "${w.chosen}"${w.others.length ? `\n함께 보였지만 고르지 않은 말: ${w.others.map((o) => `"${o}"`).join(", ")}` : ""}`;
 }
 
@@ -33,3 +34,10 @@ export function wishLines(emotion: EmotionId, direction: DirectionId): string {
 export const WISH_RULE = `pick_reason과 message는 "사용자가 고른 말"에 답하는 글이다. 이 영화가 그 바람을 어떻게 채워 주는지를 쓴다.
 "함께 보였지만 고르지 않은 말"의 표현으로 쓰지 않는다. 영화에 그런 면이 있어도 고른 말 쪽에서 본 좋은 점을 쓴다.`;
 export const WISH_RANK_RULE = `"사용자가 고른 말"에 가장 잘 맞는 영화를 1위로 둔다. 고르지 않은 말에 더 어울리는 영화는 뒤에 둔다.`;
+
+// 감정을 못 읽은 요청(emotion_read=false)에서 AI에게 감정 자리에 적어 주는 말과, 그때 지킬 규칙 (12/12 태오).
+// 왜: 화면이 자리만 채운 감정(지침)을 AI가 진짜로 읽어 "많이 지치셨겠어요"라고 했다. 사용자는 "가볍게 볼 거예요"라고만 했다.
+//     하지 않은 말을 들으면 "내 말을 안 듣는다"고 느낀다. 감정을 모르면 모르는 채로 두고, 고른 말에만 답한다.
+// 규칙에 감정 낱말 예시는 넣지 않는다(위 WISH_RULE과 같은 이유: 예시를 AI가 따라 쓴다).
+export const NO_EMOTION = "드러나지 않음";
+export const NO_EMOTION_RULE = `사용자의 감정이 "${NO_EMOTION}"이면 사용자는 기분을 말하지 않았다. 이때는 사용자의 기분이나 상태를 짐작해 말하지 않는다. message는 공감하는 말 대신 사용자가 고른 말에 답하는 한마디로 시작한다.`;

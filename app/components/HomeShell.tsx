@@ -3,7 +3,7 @@
 import { Fragment, useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { flushSync } from "react-dom";
 import { ArrowRight, CircleAlert, RotateCw } from "lucide-react";
-import { EMOTION_DIRECTIONS, MAX_DISLIKED, type CommentMood, MAX_LIKED, MAX_SHOWN, type DirectionId, type EmotionId, type OttId, type Provider, type RecommendSuccess, type Reject, type ReportReason, type SeenMovie } from "@/types/api";
+import { EMOTION_DIRECTIONS, UNKNOWN_DIRECTIONS, directionOptions, MAX_DISLIKED, type CommentMood, MAX_LIKED, MAX_SHOWN, type DirectionId, type EmotionId, type OttId, type Provider, type RecommendSuccess, type Reject, type ReportReason, type SeenMovie } from "@/types/api";
 import { copy } from "@/content/copy";
 import { requestEmotion, requestRecommend, sendComment, sendReport, warm, type ClientError } from "@/lib/client/api";
 import { MY_OTT_KEY, ottValue, setMyOttProperty, track } from "@/lib/client/analytics";
@@ -35,21 +35,20 @@ type Sent = { text: string; chipId?: string };
 // unknown: 감정을 못 읽었을 때(태오 시안 11/30). 감정을 되묻지 않고 어느 감정에도 통하는 방향 칩 넷을 바로 보여 준다.
 // 이때 emotion은 자리만 채운 값이고, 실제로 보내는 감정은 고른 방향에 맞춰 UNKNOWN_EMOTION_OF에서 정한다
 type Read = { emotion: EmotionId; guess: DirectionId | null; keywords: string[]; unknown?: boolean };
-const UNKNOWN_DIRECTIONS: DirectionId[] = ["rest", "laugh", "thrill", "energy"];
 // 서버는 감정과 방향을 같이 받는다. 감정 없이 방향만 고른 사람에게는 그 방향을 가진 감정 중 가장 무난한 쪽을 쓴다(시안의 UNKNOWN_LINEUP과 같다)
 const UNKNOWN_EMOTION_OF: Partial<Record<DirectionId, EmotionId>> = { rest: "tired", laugh: "tired", thrill: "listless", energy: "tired" };
 // 문장에서 읽은 바람(guess)이 그 감정의 칩 목록에 없으면 맨 앞에 칩을 하나 더한다(설계 v2: "외로운데 힘 나는 영화"에 힘 얻기 칩이 없던 문제)
 const directionsOf = (r: Read): DirectionId[] => {
-  if (r.unknown) return UNKNOWN_DIRECTIONS;
-  const options = EMOTION_DIRECTIONS[r.emotion].options;
+  const options = directionOptions(r.emotion, !r.unknown);
   return r.guess && !options.includes(r.guess) ? [r.guess, ...options] : options;
 };
 const defaultOf = (r: Read) => (r.unknown ? UNKNOWN_DIRECTIONS[0] : EMOTION_DIRECTIONS[r.emotion].default);
 const labelOf = (r: Read, dir: DirectionId) =>
   r.unknown
-    ? copy.direction.unknownLabels[dir as keyof typeof copy.direction.unknownLabels]
+    ? ((copy.direction.unknownLabels as Partial<Record<DirectionId, string>>)[dir] ?? copy.direction.anyLabels[dir])
     : ((copy.direction.labels[r.emotion] as Partial<Record<DirectionId, string>>)[dir] ?? copy.direction.anyLabels[dir]);
-type Choice = { emotion: EmotionId; direction: DirectionId };
+// emotionRead: false = 감정을 못 읽어 emotion이 자리만 채운 값. 서버에 그대로 알려, 건네는 말이 감정을 단정하지 않게 한다(12/12)
+type Choice = { emotion: EmotionId; direction: DirectionId; emotionRead?: false };
 // 만족도 카드 이벤트에 붙이는 값: 그 영화를 추천받았을 때의 추천 번호·감정·방향 칩. 예전 기록에는 없어서 그때는 보내지 않는다(track이 undefined를 뺀다)
 const reviewContext = (w: Watched) => ({ recommendation_id: w.rec_id, emotion: w.emotion, direction: w.direction });
 // 오류 화면의 "다시 시도"가 어느 단계를 다시 할지 기억한다. again = "다른 영화 추천"으로 보낸 요청인지
@@ -328,9 +327,10 @@ export default function HomeShell() {
         // 감정을 못 읽었으면(감정 낱말이 없는 문장·시간 초과·AI 오류) 감정을 되묻지 않고 방향 칩 넷을 바로 보여 준다(태오 시안 11/30).
         // 예전에는 감정 여덟 개 중 하나를 먼저 고르게 했다. "가볍게 볼 거예요"처럼 감정 없이 쓴 사람에게는 엉뚱한 질문이었다
         if (res.emotion === null) {
-          track("direction_shown", { emotion: UNKNOWN_EMOTION_OF.rest!, has_guess: false, emotion_read: false });
+          // 감정은 없어도 문장에 바람이 있으면("가볍게 볼 거예요") 그 칩을 미리 강조하고, "그냥 골라 주세요"도 그쪽으로 간다(12/12)
+          track("direction_shown", { emotion: UNKNOWN_EMOTION_OF.rest!, has_guess: res.direction_guess !== null, emotion_read: false });
           swap(() => {
-            setRead({ emotion: UNKNOWN_EMOTION_OF.rest!, guess: null, keywords: [], unknown: true });
+            setRead({ emotion: UNKNOWN_EMOTION_OF.rest!, guess: res.direction_guess, keywords: [], unknown: true });
             setPhase("direction");
           });
           return;
@@ -385,6 +385,7 @@ export default function HomeShell() {
           my_ott: myOtt ?? [], // 고르지 않고 넘어가면 "상관없어요"로 처리
           emotion: choice.emotion,
           direction: choice.direction,
+          ...(choice.emotionRead === false ? { emotion_read: false } : {}),
           // 최근 추천받은 영화. 없으면 칸 자체를 보내지 않는다
           ...(seen.current.length ? { seen: seen.current } : {}),
           // 싫어요한 영화. 마찬가지로 없으면 칸 자체를 보내지 않는다
@@ -610,7 +611,7 @@ export default function HomeShell() {
       matched_guess: !isSkip && read.guess === direction,
     });
     setSkipped(isSkip);
-    void recommend({ emotion, direction }, { quiet: true, emotionWaitMs: emotionWait.current });
+    void recommend({ emotion, direction, ...(read.unknown ? { emotionRead: false as const } : {}) }, { quiet: true, emotionWaitMs: emotionWait.current });
   };
 
   // "이 감정이 아니에요": 처음 화면으로 돌아가 다시 적게 한다

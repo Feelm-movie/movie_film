@@ -4,7 +4,7 @@ import { ALWAYS_AVOID, DARK_THEMES, careFor, touchesAny } from "./care";
 import { getComments } from "./comments";
 import { AiError, BudgetError, chatJson } from "./openai";
 import { ONE_MOVIE_RULE, SKIP_REASON_FALLBACK } from "./ragAi";
-import { WISH_RANK_RULE, WISH_RULE, wishLines } from "./wish";
+import { NO_EMOTION, NO_EMOTION_RULE, WISH_RANK_RULE, WISH_RULE, wishLines } from "./wish";
 import { ragCandidates, ragReady, type RagResult } from "./recommendRag";
 import { localCandidates, localReady } from "./localEngine";
 import { myOttFirst, rejectReason } from "./rejectReason";
@@ -63,6 +63,7 @@ ${avoidThemes.length ? `다음 소재가 중심인 영화는 고르지 않는다
 pick_reason(이 영화가 사용자가 고른 말에 어떻게 맞는지, 한 문장),
 skip_reason(이번엔 고르지 않을 때 이유. 해요체 한 문장, 40자 이내, 영화 제목은 넣지 않는다. 화면에 "〈제목〉 이유"로 붙어 보인다).
 message: 사용자에게 건네는 말 한두 문장. 해요체. 영화 제목은 넣지 않는다. ${ONE_MOVIE_RULE}
+${NO_EMOTION_RULE}
 ${WISH_RULE}
 형식: {"message": "...", "candidates": [{"title": "", "original_title": "", "year": 2019, "pick_reason": "", "skip_reason": ""}]}`;
 }
@@ -98,7 +99,7 @@ async function getCandidates(req: RecommendRequest, avoidThemes: string[], deadl
   const seen = req.seen?.length ? `\n이미 추천한 영화(고르지 않는다): ${req.seen.map((s) => s.title).join(", ")}` : "";
   // 싫어요한 영화도 같은 방식: AI가 후보 자리를 낭비하지 않게 미리 알리고, 아래에서 ID로 한 번 더 거른다(설계 문서 "싫어요한 영화는 다시 안 뜨게 하기").
   const disliked = req.disliked?.length ? `\n사용자가 싫다고 한 영화(고르지 않는다): ${req.disliked.map((s) => s.title).join(", ")}` : "";
-  const user = `사용자 문장: ${req.text}\n감정: ${req.emotion}\n원하는 것: ${DIRECTION_ASK[req.direction]}${wishLines(req.emotion, req.direction)}${ott}${seen}${disliked}`;
+  const user = `사용자 문장: ${req.text}\n감정: ${req.emotion_read === false ? NO_EMOTION : req.emotion}\n원하는 것: ${DIRECTION_ASK[req.direction]}${wishLines(req.emotion, req.direction, req.emotion_read !== false)}${ott}${seen}${disliked}`;
   let failure: ApiError = "ai_invalid";
   for (let attempt = 0; attempt < 2; attempt++) {
     const left = deadline - Date.now() - reserveMs;

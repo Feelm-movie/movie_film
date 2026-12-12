@@ -51,6 +51,12 @@ export const EMOTION_DIRECTIONS: Record<EmotionId, { options: DirectionId[]; def
   happy:    { options: ['thrill', 'laugh', 'think'],        default: 'thrill' },
 };
 
+// 감정을 못 읽었을 때(문장에 감정이 없음·시간 초과·AI 오류) 보여 주는 방향 칩. 어느 감정에도 통하는 넷이다(태오 시안 11/30)
+export const UNKNOWN_DIRECTIONS: DirectionId[] = ['rest', 'laugh', 'thrill', 'energy'];
+// 방향 화면에 보인 칩 목록. 서버가 "함께 보였지만 고르지 않은 칩"을 알 때도 같은 목록을 쓴다
+export const directionOptions = (emotion: EmotionId, emotionRead = true): DirectionId[] =>
+  emotionRead ? EMOTION_DIRECTIONS[emotion].options : UNKNOWN_DIRECTIONS;
+
 // ── v0 추천 요청: POST /api/recommend ─────────────────────
 export type RecommendRequestV0 = {
   text: string;                // 사용자 문장 1~300자. 칩을 눌렀으면 칩 문장 (서버·DB·GA에 저장하지 않음)
@@ -164,7 +170,7 @@ export type EmotionSuccess = {
   // 사용자가 고른 감정으로 방향 칩을 이어서 보여준다 (설계 문서 "시간 예산").
   emotion: EmotionId | null;
   // AI가 문장에서 짐작한 방향. 항상 EMOTION_DIRECTIONS[emotion].options 안의 값이고, 없으면 null.
-  // 화면은 이 칩을 미리 강조한다. emotion이 null이면 이것도 null.
+  // 화면은 이 칩을 미리 강조한다. 감정 없이 바람만 쓴 문장("가볍게 볼 거예요")이면 emotion은 null이고 이 값만 있을 수 있다(12/12).
   direction_guess: DirectionId | null;
   // 사용자 문장에 실제로 들어 있는 감정 단어(밑줄 표시용). 서버가 문장에 있는지 확인한 것만 보냄. 없으면 빈 배열
   keywords: string[];
@@ -178,7 +184,10 @@ export type RecommendRequest = {
   text: string;                // ①과 같은 문장 (저장하지 않음)
   chip_id?: string;
   my_ott: OttId[];             // 빈 배열 = "상관없어요". 첫 배포부터 서버가 이 OTT로 거름
-  emotion: EmotionId;          // ①의 emotion, 또는 ①이 null이라 사용자가 직접 고른 감정
+  emotion: EmotionId;          // ①의 emotion. ①이 null이면 화면이 자리만 채운 값을 넣고 아래 emotion_read를 false로 보낸다
+  // false = 감정을 못 읽었다(emotion은 자리만 채운 값). 서버는 이때 사용자의 감정을 단정해 말하지 않고 고른 방향에만 답한다.
+  // 왜(12/12 태오): "가볍게 볼 거예요" → "그냥 골라 주세요"에 "많이 지치셨겠어요"가 나왔다. 자리 채운 감정(지침)을 AI가 진짜로 읽었다
+  emotion_read?: boolean;
   // 사용자가 고른 방향. "그냥 골라 주세요"면 화면이 direction_guess ?? EMOTION_DIRECTIONS[emotion].default를 넣어 보냄
   direction: DirectionId;
   // 이 브라우저에서 최근 추천받은 영화(최근 것부터 최대 20편). 서버가 이 영화들을 빼고 고른다.
