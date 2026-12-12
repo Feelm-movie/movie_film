@@ -1,7 +1,7 @@
 import "server-only";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { EMOTION_DIRECTIONS, type DirectionId, type OttId, type RecommendRequest } from "@/types/api";
+import { directionOptions, type DirectionId, type OttId, type RecommendRequest } from "@/types/api";
 import { touchesAny } from "./care";
 import { coupangOf, ottsOf } from "./tmdb";
 import { AiError, BudgetError, aiReady } from "./openai";
@@ -279,7 +279,7 @@ export async function localCandidates(req: RecommendRequest, directionAsk: strin
   const { movies, q: mq, scales } = getStore();
 
   // ① 문장 나누기: 원문 대신 감정·상황 문장으로 찾는다(이름·숫자 같은 말이 빠진다)
-  const split = await splitText(req.text, req.emotion, SPLIT_TIMEOUT_MS);
+  const split = await splitText(req.text, req.emotion_read === false ? null : req.emotion, SPLIT_TIMEOUT_MS);
   const query = [directionAsk, split.failed ? req.text : split.feel, split.failed ? null : split.situation].filter(Boolean).join(". ");
 
   // ② 찾는 문장을 벡터로. 실패하면 이 요청만 임시 로직으로 넘긴다
@@ -317,7 +317,7 @@ export async function localCandidates(req: RecommendRequest, directionAsk: strin
   //     OTT를 고른 경우(12건)는 이미 좁혀 와서 12건 모두 AI 1위가 추천됐다. 그래서 안 고른 경우도 같은 방식으로 좁힌다.
   const map = getOttMap();
   const pool = map ? scored.filter((s) => watchable(map[String(s.m.id)], coupangOf(s.m.id) !== null, req.my_ott)) : scored;
-  rerankByDirection(pool, req.direction, EMOTION_DIRECTIONS[req.emotion].options.filter((d) => d !== req.direction));
+  rerankByDirection(pool, req.direction, directionOptions(req.emotion, req.emotion_read !== false).filter((d) => d !== req.direction));
   boostLiked(pool, req.liked ?? []);
   // 싫어요 때문에 위쪽에서 빠진 수(GA excluded_count)를 센 뒤 뺀다
   const excludedCount = pool.slice(0, SAMPLE_POOL).filter((s) => disliked.has(s.m.id)).length;
@@ -356,6 +356,7 @@ export async function localCandidates(req: RecommendRequest, directionAsk: strin
         feel: split.failed ? `(감정 ${req.emotion})` : split.feel,
         situation: split.failed ? null : split.situation,
         emotion: req.emotion,
+        emotionRead: req.emotion_read,
         directionAsk,
         direction: req.direction,
         liked: (req.liked ?? []).map((s) => s.title),

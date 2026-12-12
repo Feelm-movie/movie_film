@@ -2,7 +2,7 @@ import "server-only";
 import type { DirectionId, EmotionId } from "@/types/api";
 import { AiError, chatJson } from "./openai";
 import { RANKED, TENDER } from "./ragConstants";
-import { WISH_RANK_RULE, WISH_RULE, wishLines } from "./wish";
+import { NO_EMOTION, NO_EMOTION_RULE, WISH_RANK_RULE, WISH_RULE, wishLines } from "./wish";
 
 // 추천 RAG가 AI를 부르는 곳은 두 군데뿐이다.
 //  1) splitText : 사용자 문장을 "감정 문장"과 "경험 문장"으로 나눈다 (검색 전)
@@ -20,6 +20,7 @@ export type Split = {
 // 왜 이름·숫자를 빼게 하나: 영화 글에는 그런 말이 없어 검색에 도움이 안 되고, 이 문장이 추적 기록에 남기 때문이다(원문은 남기지 않는다).
 const SPLIT_SYSTEM = `사용자의 문장을 영화 검색에 쓸 문장으로 나눈다. 반드시 JSON 하나로만 답한다.
 feel: 사용자가 지금 느끼는 감정을 한 문장으로 쓴다. 비꼬거나 반대로 말했으면 실제 감정으로 쓴다. 문장에 감정이 드러나지 않으면 함께 주어진 감정을 바탕으로 쓴다.
+함께 주어진 감정이 "${NO_EMOTION}"이고 문장에도 감정이 없으면 감정을 지어내지 않고, 문장에서 사용자가 바라는 것을 한 문장으로 쓴다.
 situation: 사용자가 겪은 상황·경험을 한 문장으로 쓴다. 문장에 상황이 없으면 null. 지어내지 않는다.
 이름·학교·회사·지역·날짜·숫자 같은 누구인지 알 수 있는 말은 빼고 일반적인 말로 바꿔 쓴다.
 care: 아래 조심할 상황 중 사용자가 겪은 것의 번호 배열. 직접 그 낱말을 쓰지 않고 돌려 말해도 해당하면 고른다(예: 무리에서 자기만 빼고 어울린다 → 5). 없으면 [].
@@ -31,12 +32,13 @@ care: 아래 조심할 상황 중 사용자가 겪은 것의 번호 배열. 직�
  * 나누지 못하면(시간 초과·형식 오류) 추천을 멈추지 않고 원문을 양쪽에 쓴다. 검색은 조금 덜 정확해지지만 추천은 나간다.
  * 충전금 소진(BudgetError)만은 덮지 않고 그대로 던진다: 뒤의 호출도 어차피 실패하므로 화면이 "오늘은 쉬어요"를 보여 줘야 한다.
  */
-export async function splitText(text: string, emotion: EmotionId, timeoutMs: number): Promise<Split> {
+// emotion이 null = 화면이 감정을 못 읽은 요청(emotion_read=false). 자리만 채운 감정을 진짜처럼 넘기지 않는다
+export async function splitText(text: string, emotion: EmotionId | null, timeoutMs: number): Promise<Split> {
   const fallback: Split = { feel: text, situation: text, care: [], failed: true };
   let raw: { feel?: unknown; situation?: unknown; care?: unknown };
   try {
     // 짧은 정리 작업이라 추론(생각하는 단계)을 끈다. 켜면 1초 넘게 더 걸린다
-    raw = await chatJson("rag.split", SPLIT_SYSTEM, `사용자 문장: ${text}\n감정: ${emotion}`, 300, timeoutMs, "none");
+    raw = await chatJson("rag.split", SPLIT_SYSTEM, `사용자 문장: ${text}\n감정: ${emotion ?? NO_EMOTION}`, 300, timeoutMs, "none");
   } catch (e) {
     if (e instanceof AiError) return fallback;
     throw e;
@@ -51,6 +53,7 @@ export type PickInput = {
   feel: string;
   situation: string | null;
   emotion: EmotionId;
+  emotionRead?: boolean; // false = 감정을 못 읽은 요청. emotion은 자리만 채운 값이라 AI에게 감정으로 알려 주지 않는다(wish.ts NO_EMOTION_RULE)
   directionAsk: string; // 고른 방향을 풀어 쓴 말 (pickMovie.ts의 DIRECTION_ASK)
   direction?: DirectionId; // 고른 방향. 있으면 그 감정 화면의 칩 문구(고른 것·고르지 않은 것)를 AI에게 알려 준다(wish.ts)
   liked?: string[]; // 본 뒤 '좋아졌어요'라고 한 영화 제목(12/3). 지금 마음에 맞는 영화 중 결이 비슷하면 앞세우게 한다
@@ -153,6 +156,7 @@ skip_reason(1위는 빈 문자열. 2~5위는 사용자가 원하는 것에 비�
 두 이유 모두 그 영화의 글에 있는 내용으로만 쓴다.
 message: 사용자에게 건네는 말 한두 문장. 해요체. 영화 제목은 넣지 않는다.
 ${MESSAGE_RULE}
+${NO_EMOTION_RULE}
 사용자가 겪은 일을 그대로 되풀이해 쓰지 않는다.
 ${WISH_RULE}
 이유는 반드시 그 번호의 영화 글만 보고 쓴다. 다른 번호 영화의 내용과 섞지 않는다.
@@ -180,7 +184,8 @@ export async function pickRanked(input: PickInput, timeoutMs: number): Promise<{
   const careLine = TENDER.includes(input.emotion) ? "\n(고르는 기준, 사용자에게 말하지 않는다) 글에 폭행·학대 장면이 직접 드러나는 영화는 고르지 않는다." : "";
   // 좋았던 영화는 참고만 한다: 지금 감정·원하는 것에 맞는지가 먼저고, 비슷한 후보끼리 견줄 때 결이 닮은 쪽을 앞세운다 (12/3)
   const likedLine = input.liked?.length ? `\n예전에 보고 좋았다고 한 영화: ${input.liked.join(", ")} (지금 마음에 맞는 후보 중 이 영화들과 결이 비슷하면 조금 앞세운다)` : "";
-  const user = `사용자의 감정: ${input.feel} (${input.emotion})\n${input.situation ? `사용자의 상황: ${input.situation}\n` : ""}원하는 것: ${input.directionAsk}${input.direction ? wishLines(input.emotion, input.direction) : ""}${careLine}${likedLine}\n\n후보 목록\n${list}`;
+  const read = input.emotionRead !== false;
+  const user = `사용자의 감정: ${read ? `${input.feel} (${input.emotion})` : NO_EMOTION}\n${input.situation ? `사용자의 상황: ${input.situation}\n` : ""}원하는 것: ${input.directionAsk}${input.direction ? wishLines(input.emotion, input.direction, read) : ""}${careLine}${likedLine}\n\n후보 목록\n${list}`;
   const raw = await chatJson<{ message?: unknown; ranked?: unknown }>("rag.pick", PICK_SYSTEM, user, 1300, timeoutMs, PICK_EFFORT);
 
   if (typeof raw.message !== "string" || !Array.isArray(raw.ranked)) throw new AiError("invalid");

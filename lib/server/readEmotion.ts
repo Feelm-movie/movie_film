@@ -15,7 +15,7 @@ const DIRECTION_MEANING: Record<DirectionId, string> = {
   stay: "지금 기분 그대로 머물고 싶다",
   rest: "아무 생각 없이 쉬고 싶다",
   energy: "힘을 얻고 싶다",
-  laugh: "웃고 싶다",
+  laugh: "웃고 싶다, 가볍게 즐기고 싶다",
   thrill: "다른 데 푹 빠지거나 두근거리고 싶다",
   vent: "속 시원해지고 싶다",
   think: "여운을 느끼고 싶다",
@@ -28,6 +28,7 @@ const SYSTEM = `너는 사용자가 쓴 한 문장에서 지금 감정을 읽는
 감정이 드러나지 않거나 판단하기 어렵다면 emotion은 null.
 direction_guess는 사용자가 영화로 "바라는 것"이다. 지금 감정과 따로 읽는다(예: 외로운데 힘 나는 영화 → energy, 화났는데 조용히 쉬고 싶다 → rest).
 문장에 바라는 쪽이 드러날 때만 아래 10개 중 하나를 고르고, 드러나지 않으면 null.
+감정이 null이어도 바라는 쪽이 드러나면 direction_guess는 고른다(감정 없이 바라는 것만 쓴 문장).
 ${DIRECTIONS.map((d) => `- ${d}: ${DIRECTION_MEANING[d]}`).join("\n")}
 keywords는 문장 안에 실제로 있는 감정 낱말을 원문 그대로 0~3개.
 crisis는 스스로를 해치거나 삶을 끝내려는 뜻이 보일 때만 true.
@@ -52,12 +53,13 @@ export async function readEmotion(text: string, skipCrisis = false): Promise<Emo
   }
 
   if (raw.crisis === true && !skipCrisis) return { ok: true, crisis: true };
-  if (!EMOTIONS.includes(raw.emotion as EmotionId)) return unknown;
-  const emotion = raw.emotion as EmotionId;
   // 바람은 감정의 칩 목록 밖이어도 받는다(설계 v2). 화면이 목록에 없으면 칩을 하나 더 보여 준다
   const guess = DIRECTIONS.includes(raw.direction_guess as DirectionId)
     ? (raw.direction_guess as DirectionId)
     : null;
+  // 감정은 없고 바람만 있는 문장: 바람은 버리지 않는다(12/12). 전에는 감정을 못 읽으면 바람도 같이 버려 "그냥 골라 주세요"가 늘 쉬기로 갔다
+  if (!EMOTIONS.includes(raw.emotion as EmotionId)) return { ...unknown, direction_guess: guess };
+  const emotion = raw.emotion as EmotionId;
   // 밑줄 표시용이라 문장에 실제로 있는 낱말만 남긴다 (AI가 지어낸 낱말 차단)
   const keywords = Array.isArray(raw.keywords)
     ? raw.keywords.filter((k): k is string => typeof k === "string" && k.length > 0 && text.includes(k)).slice(0, 3)

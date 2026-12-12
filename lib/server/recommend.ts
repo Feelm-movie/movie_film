@@ -79,7 +79,9 @@ function parseRequest(raw: unknown): Parsed | null {
     const seen = parseSeen(r.seen);
     const disliked = parseSeen(r.disliked, MAX_DISLIKED);
     const liked = parseSeen(r.liked, MAX_LIKED); // 본 뒤 '좋아졌어요'라고 한 영화(12/3). 비슷한 영화를 조금 앞세운다
-    return { kind: "v1", req: { ...base, my_ott, emotion, direction: r.direction as DirectionId, seen, disliked, liked } };
+    // 감정을 못 읽은 요청인지(12/12). false일 때만 뜻이 있어서 그때만 싣는다. 다른 값은 읽은 것으로 본다
+    const unread = r.emotion_read === false ? { emotion_read: false } : {};
+    return { kind: "v1", req: { ...base, my_ott, emotion, direction: r.direction as DirectionId, seen, disliked, liked, ...unread } };
   }
 
   if (r.skip_crisis_check !== undefined && typeof r.skip_crisis_check !== "boolean") return null;

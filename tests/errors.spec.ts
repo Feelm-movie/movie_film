@@ -122,7 +122,8 @@ test.describe("감정을 못 읽었을 때", () => {
 
     await page.getByRole("button", { name: copy.direction.unknownLabels.thrill }).click();
     await expect(retryCard(page)).toBeVisible();
-    expect(calls.recommend[0]).toMatchObject({ emotion: "listless", direction: "thrill" });
+    // 감정은 자리만 채운 값이라, 못 읽었다는 것도 같이 알린다(서버가 감정을 단정해 말하지 않게)
+    expect(calls.recommend[0]).toMatchObject({ emotion: "listless", direction: "thrill", emotion_read: false });
   });
 
   test('"그냥 골라 주세요"를 누르면 쉬는 쪽으로 찾는다', async ({ page }) => {
@@ -131,7 +132,36 @@ test.describe("감정을 못 읽었을 때", () => {
     await send(page);
     await skipButton(page).click();
     await expect(retryCard(page)).toBeVisible();
-    expect(calls.recommend[0]).toMatchObject({ emotion: "tired", direction: "rest" });
+    expect(calls.recommend[0]).toMatchObject({ emotion: "tired", direction: "rest", emotion_read: false });
+  });
+
+  // 12/12 태오: "가볍게 볼 거예요"처럼 감정 없이 바람만 쓴 문장. 전에는 바람을 버리고 늘 쉬기로 갔다
+  test("감정은 없어도 문장에서 읽은 바람은 강조하고, \"그냥 골라 주세요\"도 그쪽으로 간다", async ({ page }) => {
+    const calls = await mockApi(page, { emotion: emotionOk({ emotion: null, direction_guess: "laugh", keywords: [] }) });
+    await page.goto("/");
+    await send(page);
+    await expect(page.getByRole("button", { name: copy.direction.unknownLabels.laugh })).toHaveClass(/border-amber /);
+    await skipButton(page).click();
+    await expect(retryCard(page)).toBeVisible();
+    expect(calls.recommend[0]).toMatchObject({ direction: "laugh", emotion_read: false });
+  });
+
+  test("읽은 바람이 공통 칩 넷에 없으면 맨 앞에 칩을 하나 더한다", async ({ page }) => {
+    const calls = await mockApi(page, { emotion: emotionOk({ emotion: null, direction_guess: "cry", keywords: [] }) });
+    await page.goto("/");
+    await send(page);
+    await page.getByRole("button", { name: copy.direction.anyLabels.cry }).click();
+    await expect(retryCard(page)).toBeVisible();
+    expect(calls.recommend[0]).toMatchObject({ direction: "cry", emotion_read: false });
+  });
+
+  test("감정을 읽은 요청에는 emotion_read를 보내지 않는다", async ({ page }) => {
+    const calls = await mockApi(page, {});
+    await page.goto("/");
+    await send(page);
+    await skipButton(page).click();
+    await expect(retryCard(page)).toBeVisible();
+    expect(calls.recommend[0]).not.toHaveProperty("emotion_read");
   });
 });
 

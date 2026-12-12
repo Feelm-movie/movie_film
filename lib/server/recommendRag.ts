@@ -73,7 +73,7 @@ export async function ragCandidates(
   let t = Date.now();
   let split: Split;
   try {
-    split = await splitText(req.text, req.emotion, Math.min(SPLIT_TIMEOUT_MS, left()));
+    split = await splitText(req.text, req.emotion_read === false ? null : req.emotion, Math.min(SPLIT_TIMEOUT_MS, left()));
   } catch (e) {
     if (e instanceof BudgetError) return finish({ kind: "error", error: "budget_exhausted" });
     throw e;
@@ -204,6 +204,7 @@ export async function ragCandidates(
         feel: split.failed ? `(감정 ${req.emotion})` : split.feel,
         situation: split.failed ? null : split.situation,
         emotion: req.emotion,
+        emotionRead: req.emotion_read,
         directionAsk,
         direction: req.direction,
         movies: shown.map((s) => {
