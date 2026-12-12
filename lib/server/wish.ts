@@ -24,8 +24,11 @@ export function wishFor(emotion: EmotionId, direction: DirectionId, read = true)
 }
 
 /** AI에게 주는 사용자 메시지에 붙이는 줄 */
-export function wishLines(emotion: EmotionId, direction: DirectionId, read = true): string {
+// skipped = "그냥 골라 주세요"를 누른 요청. 방향은 화면이 대신 정한 것이라 "사용자가 고른 말"이라고 알려 주면 안 된다(12/12 태오:
+// 건너뛰었는데 "웃고 싶은 마음에 딱 맞는…"이 나왔다). 고를 때의 기준으로만 알려 준다.
+export function wishLines(emotion: EmotionId, direction: DirectionId, read = true, skipped = false): string {
   const w = wishFor(emotion, direction, read);
+  if (skipped) return `\n사용자는 바라는 것을 고르지 않고 "${copy.direction.skip}"를 눌렀다.\n(고르는 기준, 사용자가 한 말이 아니다) 대신 정한 방향: "${w.chosen}"`;
   return `\n사용자가 고른 말: "${w.chosen}"${w.others.length ? `\n함께 보였지만 고르지 않은 말: ${w.others.map((o) => `"${o}"`).join(", ")}` : ""}`;
 }
 
@@ -40,4 +43,6 @@ export const WISH_RANK_RULE = `"사용자가 고른 말"에 가장 잘 맞는 �
 //     하지 않은 말을 들으면 "내 말을 안 듣는다"고 느낀다. 감정을 모르면 모르는 채로 두고, 고른 말에만 답한다.
 // 규칙에 감정 낱말 예시는 넣지 않는다(위 WISH_RULE과 같은 이유: 예시를 AI가 따라 쓴다).
 export const NO_EMOTION = "드러나지 않음";
-export const NO_EMOTION_RULE = `사용자의 감정이 "${NO_EMOTION}"이면 사용자는 기분을 말하지 않았다. 이때는 사용자의 기분이나 상태를 짐작해 말하지 않는다. message는 공감하는 말 대신 사용자가 고른 말에 답하는 한마디로 시작한다.`;
+export const NO_EMOTION_RULE = `사용자의 감정이 "${NO_EMOTION}"이면 사용자는 기분을 말하지 않았다. 이때는 사용자의 기분이나 상태를 짐작해 말하지 않는다. message는 공감하는 말 대신 사용자가 고른 말에 답하는 한마디로 시작한다(고른 말이 없으면 아래 규칙을 따른다).`;
+// "그냥 골라 주세요"를 누른 요청에서 지킬 규칙. 규칙에 말투 예시는 넣지 않는다(예시를 AI가 따라 써서 매번 같은 말이 된다)
+export const SKIP_RULE = `사용자가 "${copy.direction.skip}"를 눌렀다고 적혀 있으면 사용자는 바라는 것을 말하지 않았다. 이때 "대신 정한 방향"은 고르는 기준일 뿐이다. message와 pick_reason에서 사용자가 그것을 바란다고 말하지 않는다. message는 맡겨 준 사용자를 위해 대신 골라 봤다는 뜻이 드러나게 건네고, pick_reason은 이 영화가 어떤 영화인지를 쓴다.`;

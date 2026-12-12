@@ -205,6 +205,7 @@ export async function ragCandidates(
         situation: split.failed ? null : split.situation,
         emotion: req.emotion,
         emotionRead: req.emotion_read,
+        skipped: req.direction_skipped,
         directionAsk,
         direction: req.direction,
         movies: shown.map((s) => {

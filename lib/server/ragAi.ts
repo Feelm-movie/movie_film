@@ -2,7 +2,7 @@ import "server-only";
 import type { DirectionId, EmotionId } from "@/types/api";
 import { AiError, chatJson } from "./openai";
 import { RANKED, TENDER } from "./ragConstants";
-import { NO_EMOTION, NO_EMOTION_RULE, WISH_RANK_RULE, WISH_RULE, wishLines } from "./wish";
+import { NO_EMOTION, NO_EMOTION_RULE, SKIP_RULE, WISH_RANK_RULE, WISH_RULE, wishLines } from "./wish";
 
 // 추천 RAG가 AI를 부르는 곳은 두 군데뿐이다.
 //  1) splitText : 사용자 문장을 "감정 문장"과 "경험 문장"으로 나눈다 (검색 전)
@@ -54,6 +54,7 @@ export type PickInput = {
   situation: string | null;
   emotion: EmotionId;
   emotionRead?: boolean; // false = 감정을 못 읽은 요청. emotion은 자리만 채운 값이라 AI에게 감정으로 알려 주지 않는다(wish.ts NO_EMOTION_RULE)
+  skipped?: boolean; // true = "그냥 골라 주세요"를 누른 요청. 방향을 사용자가 고른 말로 알려 주지 않는다(wish.ts SKIP_RULE)
   directionAsk: string; // 고른 방향을 풀어 쓴 말 (pickMovie.ts의 DIRECTION_ASK)
   direction?: DirectionId; // 고른 방향. 있으면 그 감정 화면의 칩 문구(고른 것·고르지 않은 것)를 AI에게 알려 준다(wish.ts)
   liked?: string[]; // 본 뒤 '좋아졌어요'라고 한 영화 제목(12/3). 지금 마음에 맞는 영화 중 결이 비슷하면 앞세우게 한다
@@ -157,6 +158,7 @@ skip_reason(1위는 빈 문자열. 2~5위는 사용자가 원하는 것에 비�
 message: 사용자에게 건네는 말 한두 문장. 해요체. 영화 제목은 넣지 않는다.
 ${MESSAGE_RULE}
 ${NO_EMOTION_RULE}
+${SKIP_RULE}
 사용자가 겪은 일을 그대로 되풀이해 쓰지 않는다.
 ${WISH_RULE}
 이유는 반드시 그 번호의 영화 글만 보고 쓴다. 다른 번호 영화의 내용과 섞지 않는다.
@@ -185,7 +187,7 @@ export async function pickRanked(input: PickInput, timeoutMs: number): Promise<{
   // 좋았던 영화는 참고만 한다: 지금 감정·원하는 것에 맞는지가 먼저고, 비슷한 후보끼리 견줄 때 결이 닮은 쪽을 앞세운다 (12/3)
   const likedLine = input.liked?.length ? `\n예전에 보고 좋았다고 한 영화: ${input.liked.join(", ")} (지금 마음에 맞는 후보 중 이 영화들과 결이 비슷하면 조금 앞세운다)` : "";
   const read = input.emotionRead !== false;
-  const user = `사용자의 감정: ${read ? `${input.feel} (${input.emotion})` : NO_EMOTION}\n${input.situation ? `사용자의 상황: ${input.situation}\n` : ""}원하는 것: ${input.directionAsk}${input.direction ? wishLines(input.emotion, input.direction, read) : ""}${careLine}${likedLine}\n\n후보 목록\n${list}`;
+  const user = `사용자의 감정: ${read ? `${input.feel} (${input.emotion})` : NO_EMOTION}\n${input.situation ? `사용자의 상황: ${input.situation}\n` : ""}원하는 것: ${input.directionAsk}${input.direction ? wishLines(input.emotion, input.direction, read, input.skipped === true) : ""}${careLine}${likedLine}\n\n후보 목록\n${list}`;
   const raw = await chatJson<{ message?: unknown; ranked?: unknown }>("rag.pick", PICK_SYSTEM, user, 1300, timeoutMs, PICK_EFFORT);
 
   if (typeof raw.message !== "string" || !Array.isArray(raw.ranked)) throw new AiError("invalid");

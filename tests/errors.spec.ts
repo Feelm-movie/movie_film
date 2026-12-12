@@ -132,7 +132,7 @@ test.describe("감정을 못 읽었을 때", () => {
     await send(page);
     await skipButton(page).click();
     await expect(retryCard(page)).toBeVisible();
-    expect(calls.recommend[0]).toMatchObject({ emotion: "tired", direction: "rest", emotion_read: false });
+    expect(calls.recommend[0]).toMatchObject({ emotion: "tired", direction: "rest", emotion_read: false, direction_skipped: true });
   });
 
   // 12/12 태오: "가볍게 볼 거예요"처럼 감정 없이 바람만 쓴 문장. 전에는 바람을 버리고 늘 쉬기로 갔다
@@ -143,7 +143,7 @@ test.describe("감정을 못 읽었을 때", () => {
     await expect(page.getByRole("button", { name: copy.direction.unknownLabels.laugh })).toHaveClass(/border-amber /);
     await skipButton(page).click();
     await expect(retryCard(page)).toBeVisible();
-    expect(calls.recommend[0]).toMatchObject({ direction: "laugh", emotion_read: false });
+    expect(calls.recommend[0]).toMatchObject({ direction: "laugh", emotion_read: false, direction_skipped: true });
   });
 
   test("읽은 바람이 공통 칩 넷에 없으면 맨 앞에 칩을 하나 더한다", async ({ page }) => {
@@ -153,6 +153,8 @@ test.describe("감정을 못 읽었을 때", () => {
     await page.getByRole("button", { name: copy.direction.anyLabels.cry }).click();
     await expect(retryCard(page)).toBeVisible();
     expect(calls.recommend[0]).toMatchObject({ direction: "cry", emotion_read: false });
+    // 칩을 직접 골랐으면 건너뛴 것이 아니다
+    expect(calls.recommend[0]).not.toHaveProperty("direction_skipped");
   });
 
   test("감정을 읽은 요청에는 emotion_read를 보내지 않는다", async ({ page }) => {
