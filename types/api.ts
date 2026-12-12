@@ -188,6 +188,9 @@ export type RecommendRequest = {
   // false = 감정을 못 읽었다(emotion은 자리만 채운 값). 서버는 이때 사용자의 감정을 단정해 말하지 않고 고른 방향에만 답한다.
   // 왜(12/12 태오): "가볍게 볼 거예요" → "그냥 골라 주세요"에 "많이 지치셨겠어요"가 나왔다. 자리 채운 감정(지침)을 AI가 진짜로 읽었다
   emotion_read?: boolean;
+  // true = 사용자가 방향 칩을 고르지 않고 "그냥 골라 주세요"를 눌렀다(direction은 화면이 대신 정한 값).
+  // 서버는 이때 "○○하고 싶으시군요"처럼 사용자가 그 방향을 바란 것으로 말하지 않고, 대신 골라 봤다는 맥락으로 건넨다(12/12 태오)
+  direction_skipped?: boolean;
   // 사용자가 고른 방향. "그냥 골라 주세요"면 화면이 direction_guess ?? EMOTION_DIRECTIONS[emotion].default를 넣어 보냄
   direction: DirectionId;
   // 이 브라우저에서 최근 추천받은 영화(최근 것부터 최대 20편). 서버가 이 영화들을 빼고 고른다.

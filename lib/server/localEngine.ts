@@ -357,6 +357,7 @@ export async function localCandidates(req: RecommendRequest, directionAsk: strin
         situation: split.failed ? null : split.situation,
         emotion: req.emotion,
         emotionRead: req.emotion_read,
+        skipped: req.direction_skipped,
         directionAsk,
         direction: req.direction,
         liked: (req.liked ?? []).map((s) => s.title),

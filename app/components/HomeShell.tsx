@@ -48,7 +48,8 @@ const labelOf = (r: Read, dir: DirectionId) =>
     ? ((copy.direction.unknownLabels as Partial<Record<DirectionId, string>>)[dir] ?? copy.direction.anyLabels[dir])
     : ((copy.direction.labels[r.emotion] as Partial<Record<DirectionId, string>>)[dir] ?? copy.direction.anyLabels[dir]);
 // emotionRead: false = 감정을 못 읽어 emotion이 자리만 채운 값. 서버에 그대로 알려, 건네는 말이 감정을 단정하지 않게 한다(12/12)
-type Choice = { emotion: EmotionId; direction: DirectionId; emotionRead?: false };
+// skipped: true = "그냥 골라 주세요"로 정해진 방향. 서버에 알려, 건네는 말이 사용자가 그 방향을 고른 것처럼 말하지 않게 한다(12/12)
+type Choice = { emotion: EmotionId; direction: DirectionId; emotionRead?: false; skipped?: true };
 // 만족도 카드 이벤트에 붙이는 값: 그 영화를 추천받았을 때의 추천 번호·감정·방향 칩. 예전 기록에는 없어서 그때는 보내지 않는다(track이 undefined를 뺀다)
 const reviewContext = (w: Watched) => ({ recommendation_id: w.rec_id, emotion: w.emotion, direction: w.direction });
 // 오류 화면의 "다시 시도"가 어느 단계를 다시 할지 기억한다. again = "다른 영화 추천"으로 보낸 요청인지
@@ -386,6 +387,7 @@ export default function HomeShell() {
           emotion: choice.emotion,
           direction: choice.direction,
           ...(choice.emotionRead === false ? { emotion_read: false } : {}),
+          ...(choice.skipped ? { direction_skipped: true } : {}),
           // 최근 추천받은 영화. 없으면 칸 자체를 보내지 않는다
           ...(seen.current.length ? { seen: seen.current } : {}),
           // 싫어요한 영화. 마찬가지로 없으면 칸 자체를 보내지 않는다
@@ -611,7 +613,7 @@ export default function HomeShell() {
       matched_guess: !isSkip && read.guess === direction,
     });
     setSkipped(isSkip);
-    void recommend({ emotion, direction, ...(read.unknown ? { emotionRead: false as const } : {}) }, { quiet: true, emotionWaitMs: emotionWait.current });
+    void recommend({ emotion, direction, ...(read.unknown ? { emotionRead: false as const } : {}), ...(isSkip ? { skipped: true as const } : {}) }, { quiet: true, emotionWaitMs: emotionWait.current });
   };
 
   // "이 감정이 아니에요": 처음 화면으로 돌아가 다시 적게 한다
