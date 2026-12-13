@@ -5,6 +5,7 @@ import type { SeenMovie } from "@/types/api";
 const MAX_SEEN = 20;
 export const MAX_DISLIKED = 50;
 export const MAX_LIKED = 10; // types/api.ts의 MAX_LIKED와 같은 값
+export const MAX_SHOWN = 100; // types/api.ts의 MAX_SHOWN과 같은 값
 
 // 추천이 매번 같은 영화로 몰리지 않게 하는 장치 (임시 로직 보강, 11/27).
 // AI는 같은 입력에 거의 같은 순서로 후보를 낸다. 1등을 그대로 쓰면 같은 문장에 3번 모두 '패딩턴 2'가 나왔다.
@@ -38,6 +39,18 @@ export function parseSeen(raw: unknown, max = MAX_SEEN): SeenMovie[] {
     )
     .slice(0, max)
     .map((s) => ({ id: s.id, title: s.title }));
+}
+
+/**
+ * 추천 요청에 실려 오는 영화 목록 네 칸을 한곳에서 읽는다.
+ * - seen: 최근 추천받은 영화, disliked: 싫어요한 영화, liked: 본 뒤 좋아졌다고 한 영화(12/3, 비슷한 영화를 조금 앞세운다)
+ * - shown: 이 문장으로 화면에 지나간 영화(추천 1편 + 고민했던 후보). 입구에서 이 칸을 읽지 않아 "다른 영화 추천"에
+ *   같은 후보가 다시 나왔다(12/13 태오 QA). 번호로 거르는 데만 쓰고 AI 지시문에는 넣지 않는다(토큰이 늘지 않게).
+ * 칸을 새로 만들면 여기에 더한다. 그래야 화면은 보내는데 서버가 버리는 일이 다시 생기지 않는다.
+ */
+export function parseLists(r: Record<string, unknown>): { seen: SeenMovie[]; disliked: SeenMovie[]; liked: SeenMovie[]; shown?: SeenMovie[] } {
+  const shown = parseSeen(r.shown, MAX_SHOWN);
+  return { seen: parseSeen(r.seen), disliked: parseSeen(r.disliked, MAX_DISLIKED), liked: parseSeen(r.liked, MAX_LIKED), ...(shown.length ? { shown } : {}) };
 }
 
 /**

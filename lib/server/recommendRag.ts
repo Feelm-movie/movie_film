@@ -129,7 +129,7 @@ export async function ragCandidates(
     direction: req.direction,
     cares,
     myOtt: req.my_ott,
-    seenIds: new Set((req.seen ?? []).map((s) => s.id)),
+    seenIds: new Set([...(req.seen ?? []), ...(req.shown ?? [])].map((s) => s.id)),
     dislikedIds: new Set((req.disliked ?? []).map((s) => s.id)),
   });
   let pool = filtered.pool;
