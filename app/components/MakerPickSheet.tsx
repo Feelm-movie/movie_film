@@ -128,7 +128,8 @@ export default function MakerPickSheet({ movie, providers, open, onClose, onGone
               <span id={titleId} className="block truncate text-base font-bold leading-6">
                 {text.title}
               </span>
-              <span className={`block text-xs leading-[18px] text-ink-muted ${expanded ? "" : "truncate"}`}>{text.line}</span>
+              {/* 한 줄 이유가 아직 없는 영화는 그 줄을 비워 둔다 */}
+              {text.line && <span className={`block text-xs leading-[18px] text-ink-muted ${expanded ? "" : "truncate"}`}>{text.line}</span>}
             </span>
             <ChevronUp size={18} aria-hidden className={`shrink-0 text-ink-muted transition-transform duration-300 motion-reduce:transition-none ${expanded ? "rotate-180" : ""}`} />
             <span className="sr-only">{expanded ? copy.maker.less : copy.maker.more}</span>
