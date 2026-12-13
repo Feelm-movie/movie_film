@@ -7,7 +7,6 @@ import { EMOTION_DIRECTIONS, UNKNOWN_DIRECTIONS, directionOptions, MAX_DISLIKED,
 import { copy } from "@/content/copy";
 import { requestEmotion, requestRecommend, sendComment, sendReport, warm, type ClientError } from "@/lib/client/api";
 import { MY_OTT_KEY, ottValue, setMyOttProperty, track } from "@/lib/client/analytics";
-import { MAKER_DELAY_MS, MAKER_SEEN_KEY, makerDue, makerProviders, pickMaker, type MakerMovie } from "@/lib/client/makerPick";
 import { nextRecIndex } from "@/lib/client/recIndex";
 import { DISLIKED_KEY, LIKED_KEY, SEEN_KEY, addSeen, cleanSeen } from "@/lib/client/seen";
 import { useStored } from "@/lib/client/storage";
@@ -18,7 +17,6 @@ import FaceIcon from "./FaceIcon";
 import ReviewCard, { type AfterMood } from "./ReviewCard";
 import FirstAsk, { softRise } from "./FirstAsk";
 import InfoTip from "./InfoTip";
-import MakerPickSheet from "./MakerPickSheet";
 import Orb, { type OrbState } from "./Orb";
 import OttPicker from "./OttPicker";
 import Picking, { shownRejects } from "./Picking";
@@ -196,34 +194,6 @@ export default function HomeShell() {
     if (review) saveAsked(addAsked(cleanAsked(storedAsked), review.id));
     setReview(null);
   }, [review, storedAsked, saveAsked]);
-  // 만든 사람이 아끼는 영화 (lib/client/makerPick.ts). 결과가 뜨고 조금 지나면 아래에서 작은 시트가 올라온다.
-  // 서버를 부르지 않아 하루 추천 횟수와 무관하고, 본 영화·지나간 영화 목록에도 넣지 않는다. 한 번 뜨면 7일 동안 쉰다
-  const [makerSeen, saveMakerSeen, makerReady] = useStored<unknown>(MAKER_SEEN_KEY, null);
-  const [maker, setMaker] = useState<{ movie: MakerMovie; providers: Provider[] } | null>(null);
-  const [makerOpen, setMakerOpen] = useState(false);
-  const makerOffered = useRef(false); // 이번 방문에서 이미 띄웠는지
-  useEffect(() => {
-    if (phase !== "result" || !result || !makerReady || makerOffered.current) return;
-    if (!makerDue(result.emotion, makerSeen, Date.now())) return;
-    const t = window.setTimeout(() => {
-      const movie = pickMaker(result.movie.id, Math.random());
-      if (!movie) return;
-      makerOffered.current = true;
-      setMaker({ movie, providers: makerProviders(movie, myOtt ?? [], Date.now()) });
-      setMakerOpen(true);
-      saveMakerSeen(Date.now());
-    }, MAKER_DELAY_MS);
-    return () => window.clearTimeout(t);
-  }, [phase, result, makerReady, makerSeen, saveMakerSeen, myOtt]);
-  const closeMaker = useCallback(() => setMakerOpen(false), []);
-  const clearMaker = useCallback(() => setMaker(null), []);
-  // 시트의 보러 가기 (GA ott_click, from: maker). 감정 추천의 보러 가기와 섞이지 않게 추천 번호는 보내지 않는다
-  const goMaker = useCallback(
-    (p: Provider) => {
-      if (maker) track("ott_click", { movie_id: maker.movie.id, provider: p.id, is_my_ott: p.is_my_ott, link_type: p.link_type, from: "maker" });
-    },
-    [maker],
-  );
   const reviewShown = useCallback(() => {
     if (review) track("review_prompt_shown", { movie_id: review.id, ...reviewContext(review) });
   }, [review]);
@@ -1144,9 +1114,6 @@ export default function HomeShell() {
           )}
         </div>
       </main>
-
-      {/* 결과 화면을 떠나면 같이 내려간다 */}
-      <MakerPickSheet movie={maker?.movie ?? null} providers={maker?.providers ?? []} open={makerOpen && phase === "result"} onClose={closeMaker} onGone={clearMaker} onGo={goMaker} />
     </div>
   );
 }
