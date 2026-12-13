@@ -18,7 +18,7 @@ import { mockErrorFor, mockRecommend, mockRecommendV0 } from "./mockRecommend";
 import { aiReady } from "./openai";
 import { pickMovie } from "./pickMovie";
 import { tmdbReady } from "./tmdb";
-import { MAX_DISLIKED, MAX_LIKED, parseSeen } from "./variety";
+import { parseLists } from "./variety";
 
 // POST /api/recommend 처리 순서
 // - 첫 배포 모양(요청에 emotion·direction 있음): ① 입력 검사 → ② 요청 제한 → ③ 추천
@@ -75,13 +75,11 @@ function parseRequest(raw: unknown): Parsed | null {
     const emotion = r.emotion as EmotionId;
     // 방향은 10개 중 하나면 받아요. 감정 칩 목록 밖이어도 문장에서 읽은 바람이면 화면이 칩을 더해 보내요(설계 v2)
     if (!DIRECTIONS.includes(r.direction as DirectionId)) return null;
-    // seen(최근 추천받은 영화)·disliked(싫어요 목록)는 선택 칸이라, 틀린 항목은 버리고 요청은 통과시켜요 (variety.ts)
-    const seen = parseSeen(r.seen);
-    const disliked = parseSeen(r.disliked, MAX_DISLIKED);
-    const liked = parseSeen(r.liked, MAX_LIKED); // 본 뒤 '좋아졌어요'라고 한 영화(12/3). 비슷한 영화를 조금 앞세운다
+    // seen·disliked·liked·shown은 선택 칸이라, 틀린 항목은 버리고 요청은 통과시켜요 (variety.ts parseLists)
+    const lists = parseLists(r);
     // 감정을 못 읽은 요청인지(12/12). false일 때만 뜻이 있어서 그때만 싣는다. 다른 값은 읽은 것으로 본다
     const unread = { ...(r.emotion_read === false ? { emotion_read: false } : {}), ...(r.direction_skipped === true ? { direction_skipped: true } : {}) };
-    return { kind: "v1", req: { ...base, my_ott, emotion, direction: r.direction as DirectionId, seen, disliked, liked, ...unread } };
+    return { kind: "v1", req: { ...base, my_ott, emotion, direction: r.direction as DirectionId, ...lists, ...unread } };
   }
 
   if (r.skip_crisis_check !== undefined && typeof r.skip_crisis_check !== "boolean") return null;

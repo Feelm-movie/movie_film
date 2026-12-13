@@ -171,7 +171,7 @@ export async function pickMovie(req: RecommendRequest, coldStart: boolean, start
   // 한 후보에 TMDB를 여러 번 차례로 부르므로(검색 최대 2번 + 상세) 남은 시간 안에 못 끝난 후보는 버린다.
   // 최근 추천받은 영화(seen)·싫어요한 영화(disliked)도 버린다. 추천작뿐 아니라 고민했던 후보에도 다시 보이지 않게.
   // 싫어요 때문에 뺀 영화 수는 GA excluded_count로 보낸다(같은 영화가 두 번 걸려도 1편으로 셈).
-  const seenIds = new Set((req.seen ?? []).map((s) => s.id));
+  const seenIds = new Set([...(req.seen ?? []), ...(req.shown ?? [])].map((s) => s.id)); // shown: 이 문장으로 이미 지나간 영화
   const dislikedIds = new Set((req.disliked ?? []).map((s) => s.id));
   const excluded = new Set<number>();
   let tmdbFailed = false; // 후보 중 하나라도 TMDB 장애로 확인하지 못했는지
