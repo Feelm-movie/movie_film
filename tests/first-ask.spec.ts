@@ -107,6 +107,7 @@ test.describe("질문 하나짜리 첫 화면", () => {
   });
 
   test("로고를 눌러도 질문을 건너뛰지 않는다", async ({ page }) => {
+    test.skip(test.info().project.name === "phone", "폰 배치에서는 쓰는 동안 로고가 없다(12/21 태오 결정). 로고로 처음 가는 길은 PC에서만 본다");
     await mockApi(page, {}, { firstVisit: true });
     await page.goto("/");
     await question(page).waitFor();
@@ -117,6 +118,7 @@ test.describe("질문 하나짜리 첫 화면", () => {
   });
 
   test("첫 화면에서 로고를 눌러 처음으로 돌아와도 질문은 다시 나오지 않는다", async ({ page }) => {
+    test.skip(test.info().project.name === "phone", "폰 배치에서는 쓰는 동안 로고가 없다(12/21 태오 결정). 로고로 처음 가는 길은 PC에서만 본다");
     await mockApi(page, {}, { firstVisit: true });
     await page.goto("/");
     await passFirstAsk(page);

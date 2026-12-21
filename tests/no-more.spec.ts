@@ -183,6 +183,7 @@ test.describe("이 문장으로 지나간 영화 보내기 (shown)", () => {
   });
 
   test("새 문장을 보내면 비운다", async ({ page }) => {
+    test.skip(test.info().project.name === "phone", "폰 배치에서는 쓰는 동안 로고가 없다(12/21 태오 결정). 로고로 처음 가는 길은 PC에서만 본다");
     const calls = await mockApi(page, thenNoMore(A, B));
     await goToResult(page);
     await page.getByRole("button", { name: copy.logoLabel }).click();

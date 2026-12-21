@@ -101,6 +101,7 @@ test.describe("뒤로 가기", () => {
   });
 
   test("로고를 눌러 처음으로 돌아가면 방문 기록도 처음 자리로 돌아간다", async ({ page }) => {
+    test.skip(test.info().project.name === "phone", "폰 배치에서는 쓰는 동안 로고가 없다(12/21 태오 결정). 로고로 처음 가는 길은 PC에서만 본다");
     await mockApi(page);
     await goToResult(page);
 

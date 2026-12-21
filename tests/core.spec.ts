@@ -45,6 +45,7 @@ test.describe("핵심 흐름", () => {
   });
 
   test('"그냥 골라 주세요"는 AI가 짐작한 방향을 쓰고, 짐작이 없으면 감정의 기본 방향을 쓴다', async ({ page }) => {
+    test.skip(test.info().project.name === "phone", "폰 배치에서는 쓰는 동안 로고가 없다(12/21 태오 결정). 로고로 처음 가는 길은 PC에서만 본다");
     const calls = await mockApi(page, {
       emotion: (_body, nth) => (nth === 1 ? emotionOk({ emotion: "sad", direction_guess: "cry", keywords: [] }) : emotionOk({ emotion: "sad", direction_guess: null, keywords: [] })),
     });
@@ -97,6 +98,7 @@ test.describe("핵심 흐름", () => {
   });
 
   test("로고를 누르면 처음 화면으로 돌아간다", async ({ page }) => {
+    test.skip(test.info().project.name === "phone", "폰 배치에서는 쓰는 동안 로고가 없다(12/21 태오 결정). 로고로 처음 가는 길은 PC에서만 본다");
     await mockApi(page);
     await goToResult(page);
     await page.getByRole("button", { name: copy.logoLabel }).filter({ visible: true }).click();
