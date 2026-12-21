@@ -1,0 +1,297 @@
+/* 세 장면짜리 온보딩 (Onboarding.tsx). transform과 opacity만 움직인다.
+   열림: 500~700ms, 곡선 --ease-out-expo / 닫힘: 220ms 이하, ease-out (태오 규칙 12/21: 닫힘도 모션, 열림보다 짧게)
+   오브 뒤에는 빛 번짐을 두지 않는다(12/21 결정). 빛나는 것은 카드 앞면의 한 번 스치는 줄뿐이다 */
+
+.onb {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  overflow: hidden;
+  background: var(--color-bg);
+  animation: onb-open 0.5s var(--ease-out-expo) both;
+}
+/* 닫힘: 바탕과 글자는 220ms에 빠지고, 오브만 첫 화면 오브 자리로 날아간다(520ms, Onboarding.tsx의 close) */
+.onb-closing { background: transparent; transition: background 0.22s ease-out; pointer-events: none; }
+.onb-closing .onb-top,
+.onb-closing .onb-scene { animation: onb-sink 0.2s cubic-bezier(0.23, 1, 0.32, 1) both; }
+@keyframes onb-sink { to { opacity: 0; transform: translateY(16px) scale(0.98); } }
+.onb-closing .onb-orb { transition: transform 0.52s cubic-bezier(0.77, 0, 0.175, 1); }
+/* 온보딩이 떠 있는 동안 뒤의 첫 화면 오브는 숨긴다. 날아간 오브가 도착하면 이 클래스가 빠지며 바꿔 끼운다 */
+body.onb-active .orb:not(.onb .orb) { opacity: 0; }
+@keyframes onb-open { from { opacity: 0; transform: scale(1.02); } }
+
+/* 위: 진행 막대 세 칸 + 건너뛰기 */
+.onb-top {
+  width: 100%;
+  max-width: 480px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: max(12px, env(safe-area-inset-top)) 16px 0;
+}
+.onb-logo { height: 28px; width: auto; flex: none; }
+.onb-steps { flex: 1; display: flex; gap: 6px; }
+.onb-steps li {
+  position: relative;
+  flex: 1;
+  height: 3px;
+  border-radius: 9999px;
+  background: var(--color-line);
+  overflow: hidden;
+}
+.onb-steps li::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--color-amber);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 0.6s var(--ease-out-expo);
+}
+.onb-steps li.done::after { transform: scaleX(1); }
+.onb-steps li.now::after { transform: scaleX(0.35); }
+.onb-skip {
+  min-height: 44px;
+  padding: 0 4px;
+  font-size: 14px;
+  color: var(--color-ink-muted);
+  cursor: pointer;
+}
+.onb-skip:hover { color: var(--color-ink); }
+
+/* 오브: 장면마다 자리와 크기가 바뀐다 */
+.onb-orb {
+  position: relative;
+  display: grid;
+  place-items: center;
+  margin-top: 6vh;
+  transition: transform 0.7s var(--ease-out-expo), margin 0.7s var(--ease-out-expo);
+}
+.onb-orb-2 { margin-top: 3vh; }
+.onb-orb-3 { margin-top: 2vh; transform: scale(0.7); }
+.onb-orb-rest { transform: scale(0.55); }
+/* 글자가 빨려 들어갈 때 오브 둘레로 퍼지는 고리 한 번 (오브 뒤 번짐이 아니라 테두리 선) */
+.onb-ripple {
+  position: absolute;
+  inset: -6px;
+  border-radius: 9999px;
+  border: 1.5px solid var(--color-amber);
+  opacity: 0;
+  animation: onb-ripple 0.9s var(--ease-out-expo) 0.42s both;
+  pointer-events: none;
+}
+@keyframes onb-ripple { 0% { opacity: 0.8; transform: scale(0.9); } 100% { opacity: 0; transform: scale(1.5); } }
+
+.onb-scene {
+  flex: 1;
+  width: 100%;
+  max-width: 480px;
+  display: flex;
+  flex-direction: column;
+  padding: 0 24px max(24px, env(safe-area-inset-bottom));
+}
+.onb-scene section { flex: 1; display: flex; flex-direction: column; align-items: center; text-align: center; }
+/* 장면이 나갈 때: 위로 살짝 빠지며 흐려진다 (220ms) */
+.onb-leave { animation: onb-leave 0.22s cubic-bezier(0.23, 1, 0.32, 1) both; }
+@keyframes onb-leave { to { opacity: 0; transform: translateY(-10px); } }
+
+/* 하나씩 떠오르기 (--d만큼 늦게) */
+.onb-in { animation: onb-in 0.7s var(--ease-out-expo) var(--d, 0ms) both; }
+@keyframes onb-in { from { opacity: 0; transform: translateY(14px); filter: blur(4px); } to { opacity: 1; transform: none; filter: blur(0); } }
+
+.onb-title {
+  margin-top: 28px;
+  white-space: pre-line;
+  font-family: var(--font-serif);
+  font-size: 24px;
+  line-height: 34px;
+}
+.onb-hint { margin-top: 10px; font-size: 13px; color: var(--color-ink-muted); transition: opacity 0.3s ease; }
+.onb-show { opacity: 1; }
+.onb-hide { opacity: 0; pointer-events: none; }
+
+/* 1장면: 기분 칩 */
+.onb-chips { margin-top: 28px; display: flex; flex-direction: column; gap: 10px; width: 100%; max-width: 280px; }
+.onb-chip {
+  min-height: 48px;
+  border-radius: 9999px;
+  border: 1px solid var(--color-line);
+  background: var(--color-surface);
+  font-size: 15px;
+  color: var(--color-ink);
+  cursor: pointer;
+  transition: opacity 0.18s ease-out, transform 0.18s ease-out, border-color 0.2s ease;
+}
+.onb-chip:hover { border-color: color-mix(in srgb, var(--color-amber) 50%, transparent); }
+/* 아무것도 안 눌렀으면 칩이 번갈아 살짝 숨 쉬듯 테두리를 밝힌다 */
+.onb-chip-wait { animation: onb-in 0.7s var(--ease-out-expo) var(--d) both, onb-breathe 2.4s ease-in-out calc(1.6s + var(--w)) infinite; }
+@keyframes onb-breathe { 0%, 100% { border-color: var(--color-line); } 50% { border-color: color-mix(in srgb, var(--color-amber) 55%, transparent); } }
+/* 누른 칩은 날아가는 글자로 바로 바뀌고, 나머지는 짧게(180ms) 작아지며 사라진다. 떠오르기 애니메이션을 끊어야 opacity가 먹는다 */
+.onb-chip.onb-chip-sent { animation: none; opacity: 0; transition: none; }
+.onb-chip.onb-chip-off { animation: none; opacity: 0; transform: scale(0.96); pointer-events: none; }
+
+/* 날아가는 글자: 칩 자리에서 오브 가운데로, 작아지며 사라진다 */
+.onb-fly {
+  position: fixed;
+  z-index: 61;
+  display: grid;
+  place-items: center;
+  border-radius: 9999px;
+  background: var(--color-amber);
+  color: #000;
+  font-size: 15px;
+  font-weight: 600;
+  pointer-events: none;
+  transition: transform 0.56s cubic-bezier(0.77, 0, 0.175, 1), opacity 0.56s cubic-bezier(0.77, 0, 0.175, 1);
+}
+.onb-fly.go { transform: translate(var(--dx), var(--dy)) scale(0.12); opacity: 0; }
+
+/* 2장면: 오브 아래로 펼쳐지는 방향 칩 부채 */
+.onb-read { margin-top: 18px; font-size: 13px; font-weight: 600; color: var(--color-amber-soft); }
+.onb-s2 .onb-title { margin-top: 8px; }
+.onb-arc { position: relative; margin-top: 26px; width: 100%; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.onb-wish {
+  min-height: 44px;
+  padding: 0 20px;
+  border-radius: 9999px;
+  border: 1px solid var(--color-line);
+  background: var(--color-surface);
+  font-size: 15px;
+  color: var(--color-ink);
+  cursor: pointer;
+  transform-origin: 50% -120px;
+  animation: onb-fanout 0.7s var(--ease-out-expo) var(--d) both;
+  transition: background 0.2s ease, color 0.2s ease, border-color 0.2s ease, opacity 0.18s ease-out, transform 0.18s ease-out;
+}
+@keyframes onb-fanout {
+  from { opacity: 0; transform: rotate(var(--a)) translateY(-40px) scale(0.85); }
+  to { opacity: 1; transform: none; }
+}
+.onb-wish:hover { border-color: color-mix(in srgb, var(--color-amber) 50%, transparent); }
+.onb-wish-on { background: var(--color-amber); color: #000; border-color: transparent; animation: onb-fanout 0.7s var(--ease-out-expo) var(--d) both, onb-press 0.24s var(--ease-out-expo) both; }
+@keyframes onb-press { 50% { transform: scale(0.95); } }
+.onb-wish.onb-wish-off { animation: none; opacity: 0; transform: translateY(6px) scale(0.96); pointer-events: none; }
+
+/* 3장면: 카드 부채. 무대 전체가 손가락이나 마우스 쪽으로 기운다 */
+.onb-s3 .onb-title { margin-top: 4px; font-size: 20px; line-height: 30px; }
+/* 무대 높이는 화면 높이에 맞춰 180~280px 사이에서 정하고, 카드 크기도 이 값에 비례한다(320x568 같은 낮은 폰에서도 시작 버튼이 화면 안에 남게) */
+.onb-stage {
+  --sh: clamp(170px, calc(100svh - 400px), 280px);
+  position: relative;
+  /* 큰 폰에서 남는 높이를 무대 위아래로 나눠, 카드가 위에 몰리지 않게 한다 */
+  margin-top: auto;
+  padding-top: 18px;
+  box-sizing: content-box;
+  width: 100%;
+  height: var(--sh);
+  perspective: 900px;
+  touch-action: none;
+}
+.onb-fan {
+  --rx: 0deg;
+  --ry: 0deg;
+  position: absolute;
+  inset: 0;
+  transform-style: preserve-3d;
+  transform: rotateX(var(--rx)) rotateY(var(--ry));
+  transition: transform 0.45s var(--ease-out-expo);
+}
+.onb-card {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: calc(var(--sh) * 0.5);
+  height: calc(var(--sh) * 0.74);
+  margin: calc(var(--sh) * -0.37) 0 0 calc(var(--sh) * -0.25);
+  transform-style: preserve-3d;
+  /* 처음에는 오브 자리(위)에 겹쳐 작게 숨어 있다 */
+  transform: translateY(-150px) scale(0.3);
+  opacity: 0;
+  transition: transform 0.8s var(--ease-out-expo) calc(var(--i) * 70ms), opacity 0.4s ease calc(var(--i) * 70ms);
+}
+/* 나누기: 부채꼴로 펼쳐진다 */
+.onb-dealt .onb-card {
+  opacity: 1;
+  transform: translateX(calc(var(--k) * var(--sh) * 0.17)) translateY(calc(var(--k) * var(--k) * 6px)) translateZ(calc(var(--k) * var(--k) * -14px)) rotate(calc(var(--k) * 9deg));
+}
+/* 고르기: 4장은 뒤집히며 밖으로 빠지고(60ms 간격), 가운데 1장이 앞으로 나온다 */
+.onb-chosen .onb-out {
+  opacity: 0;
+  transform: translateX(calc(var(--k) * 150px)) translateY(40px) rotate(calc(var(--k) * 24deg)) rotateY(180deg) scale(0.8);
+  transition: transform 0.55s var(--ease-out-expo) calc(var(--i) * 60ms), opacity 0.35s ease-out calc(var(--i) * 60ms + 120ms);
+}
+.onb-chosen .onb-keep { transform: translateZ(60px) scale(1.12); transition-delay: 0.3s; }
+
+.onb-card-face,
+.onb-card-back {
+  position: absolute;
+  inset: 0;
+  border-radius: 14px;
+  backface-visibility: hidden;
+  overflow: hidden;
+}
+.onb-card-face {
+  border: 1px solid var(--color-line);
+  background:
+    linear-gradient(160deg, color-mix(in srgb, var(--color-lavender) 22%, transparent), transparent 55%),
+    linear-gradient(20deg, color-mix(in srgb, var(--color-ember) 30%, transparent), transparent 60%),
+    var(--color-surface-2);
+}
+.onb-card-1 .onb-card-face, .onb-card-3 .onb-card-face { background: linear-gradient(200deg, color-mix(in srgb, var(--color-amber) 18%, transparent), transparent 60%), var(--color-surface-2); }
+.onb-card-back { transform: rotateY(180deg); background: var(--color-surface); border: 1px solid var(--color-line); }
+.onb-keep .onb-card-face {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: flex-start;
+  gap: 4px;
+  padding: clamp(10px, calc(var(--sh) * 0.07), 14px);
+  border-color: transparent;
+  background:
+    radial-gradient(120% 80% at 30% 20%, var(--color-glow), transparent 60%),
+    linear-gradient(170deg, var(--color-amber), var(--color-ember));
+  text-align: left;
+}
+.onb-card-tag { font-size: 11px; font-weight: 700; color: rgb(0 0 0 / 0.65); opacity: 0; transition: opacity 0.4s ease 0.6s; }
+.onb-card-wish { font-family: var(--font-serif); font-size: clamp(12px, calc(var(--sh) * 0.075), 15px); line-height: 1.35; word-break: keep-all; color: #000; opacity: 0; transition: opacity 0.4s ease 0.7s; }
+.onb-chosen .onb-card-tag, .onb-chosen .onb-card-wish { opacity: 1; }
+/* 고른 카드 앞면을 한 번 스치는 빛줄기 */
+.onb-card-shine {
+  position: absolute;
+  inset: -20%;
+  background: linear-gradient(105deg, transparent 40%, rgb(255 255 255 / 0.55) 50%, transparent 60%);
+  transform: translateX(-120%);
+}
+.onb-chosen .onb-card-shine { animation: onb-shine 1.1s var(--ease-out-expo) 0.55s both; }
+@keyframes onb-shine { to { transform: translateX(120%); } }
+
+.onb-start {
+  margin-top: auto;
+  flex: none;
+  min-height: 52px;
+  width: 100%;
+  max-width: 320px;
+  border-radius: 9999px;
+  background: var(--color-amber);
+  color: #000;
+  font-size: 16px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: opacity 0.4s ease, transform 0.6s var(--ease-out-expo);
+}
+.onb-start.onb-hide { transform: translateY(12px); }
+.onb-start:hover { background: var(--color-amber-soft); }
+
+/* 움직임 줄이기: 이동, 회전, 날아가기를 모두 빼고 옅게 바뀌기만 한다 */
+@media (prefers-reduced-motion: reduce) {
+  .onb, .onb-closing .onb-top, .onb-closing .onb-scene, .onb-leave, .onb-in, .onb-wish, .onb-chip-wait, .onb-ripple, .onb-chosen .onb-card-shine { animation-duration: 0.01ms !important; animation-delay: 0ms !important; }
+  .onb-fly { display: none; }
+  .onb-closing { opacity: 0; transition: opacity 0.2s ease-out; }
+  .onb-card, .onb-fan, .onb-orb { transition: opacity 0.2s ease !important; }
+  .onb-dealt .onb-card, .onb-chosen .onb-keep { transform: translateX(calc(var(--k) * 44px)) rotate(calc(var(--k) * 9deg)); }
+  .onb-chosen .onb-out { transform: translateX(calc(var(--k) * 44px)) rotate(calc(var(--k) * 9deg)); }
+  .onb-chosen .onb-keep { transform: none; }
+}

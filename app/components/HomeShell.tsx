@@ -719,8 +719,9 @@ export default function HomeShell() {
     <div className="home-root relative flex w-full flex-col overflow-clip bg-bg">
       {/* 헤더는 바탕 없이 화면 위에 떠 있다. 자리를 따로 차지하지 않아서 내용이 헤더 경계에서 끊겨 보이지 않는다 */}
       <header className="pointer-events-none absolute inset-x-0 top-0 z-20 flex h-[68px] items-center px-4 lg:px-6">
-        {/* 로고는 심벌만 쓴다. 누르면 처음 화면으로 돌아간다 */}
-        <button type="button" onClick={reset} aria-label={copy.logoLabel} className={`home-press pointer-events-auto grid size-11 cursor-pointer place-items-center rounded-xl`}>
+        {/* 로고는 심벌만 쓴다. 누르면 처음 화면으로 돌아간다.
+            폰 배치(1024px 미만)에서는 쓰는 동안 로고를 두지 않는다. 로고는 온보딩에서만 보인다(12/21 태오 결정). 폰에서 처음으로 가는 길은 뒤로 가기와 결과 화면의 버튼이다 */}
+        <button type="button" onClick={reset} aria-label={copy.logoLabel} className={`home-press pointer-events-auto hidden size-11 lg:grid cursor-pointer place-items-center rounded-xl`}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src="/logo/feelm-symbol.svg" width={180} height={230} alt="" draggable={false} className="h-8 w-auto" />
         </button>

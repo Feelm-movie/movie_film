@@ -75,7 +75,15 @@ async function answer(route: Route, reply: Reply) {
 /** 서버 응답을 가짜로 바꿔 끼운다. 화면이 서버에 보낸 요청 본문은 돌려받은 calls에 순서대로 쌓인다. */
 // firstVisit: 내 OTT를 고른 적 없는 "처음 온 사람"으로 연다. 이때는 첫 화면보다 먼저 질문 하나짜리 화면(FirstAsk)이 나온다.
 // 따로 주지 않으면 내 OTT를 "상관없어요"로 이미 고른 사람으로 열어서, 바로 첫 화면(입력창)이 나온다. 대부분의 테스트는 이쪽이다
-export async function mockApi(page: Page, handlers: { emotion?: Handler; recommend?: Handler } = {}, opts: { firstVisit?: boolean } = {}) {
+// 처음 온 사람(저장소를 막아 둔 테스트 포함)에게는 질문 화면 위에 세 장면짜리 온보딩(12/21)이 먼저 덮인다. 다른 테스트는 "건너뛰기"가 보이면 저절로 누르게 한다.
+// keepOnboarding: 온보딩 자체를 보는 테스트(onboarding.spec.ts)는 저절로 누르지 않는다
+export async function mockApi(page: Page, handlers: { emotion?: Handler; recommend?: Handler } = {}, opts: { firstVisit?: boolean; keepOnboarding?: boolean } = {}) {
+  if (!opts.keepOnboarding) {
+    await page.addLocatorHandler(page.getByRole("button", { name: copy.ott.onboard.skip, exact: true }), async (skip) => {
+      await skip.click();
+      await page.locator(".onb").waitFor({ state: "detached" });
+    });
+  }
   if (!opts.firstVisit) {
     await page.addInitScript((key) => {
       try {
