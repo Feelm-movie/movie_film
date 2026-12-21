@@ -504,6 +504,28 @@ export default function Journal({
                         </div>
                       </div>
                     )}
+                    {!p.movie && (
+                      <div className="jr-movie jr-type" style={line(3)}>
+                        <span
+                          className="jr-poster jr-poster-empty"
+                          aria-hidden
+                        />
+                        <div className="jr-movie-text">
+                          <p className="jr-label">{j.movie}</p>
+                          <p className="jr-movie-empty">{j.noMovie}</p>
+                          <button
+                            type="button"
+                            className="jr-seen home-press"
+                            onClick={() => {
+                              track("journal_find_movie");
+                              close();
+                            }}
+                          >
+                            {j.findMovie}
+                          </button>
+                        </div>
+                      </div>
+                    )}
 
                     {
                       <div className="jr-after">
@@ -616,22 +638,26 @@ export default function Journal({
                                       <legend className="jr-label">
                                         {j.shareMood}
                                       </legend>
-                                      {copy.review.choices.map((c) => (
-                                        <button
-                                          key={c.mood}
-                                          type="button"
-                                          className="jr-share-mood home-press"
-                                          aria-pressed={sharing.mood === c.mood}
-                                          onClick={() =>
-                                            setSharing({
-                                              ...sharing,
-                                              mood: c.mood as CommentMood,
-                                            })
-                                          }
-                                        >
-                                          {c.label}
-                                        </button>
-                                      ))}
+                                      <div className="jr-share-moodrow">
+                                        {copy.review.choices.map((c) => (
+                                          <button
+                                            key={c.mood}
+                                            type="button"
+                                            className="jr-share-mood home-press"
+                                            aria-pressed={
+                                              sharing.mood === c.mood
+                                            }
+                                            onClick={() =>
+                                              setSharing({
+                                                ...sharing,
+                                                mood: c.mood as CommentMood,
+                                              })
+                                            }
+                                          >
+                                            {c.label}
+                                          </button>
+                                        ))}
+                                      </div>
                                     </fieldset>
                                     {shareNote && (
                                       <p

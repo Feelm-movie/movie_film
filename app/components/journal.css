@@ -9,6 +9,8 @@
   --ink-soft: #6f6558;
   --rule: rgb(43 38 32 / 0.18);
   --tape: rgb(245 166 35 / 0.45);
+  --accent-ink: #8a5300; /* 종이 위 강조(고른 칩, 올린 뒤 안내). 종이 대비 5.6:1 */
+  --field-line: rgb(43 38 32 / 0.35);
   position: fixed;
   inset: 0;
   z-index: 55;
@@ -92,6 +94,8 @@
 .jr-tape-l { left: -10px; transform: rotate(-28deg); }
 .jr-tape-r { right: -10px; transform: rotate(24deg); }
 .jr-movie-text { min-width: 0; padding-bottom: 4px; }
+.jr-poster-empty { height: 138px; border: 1.5px dashed var(--field-line); border-radius: 2px; }
+.jr-movie-empty { margin-top: 4px; font-size: 15px; line-height: 1.4; color: var(--ink-soft); word-break: keep-all; }
 .jr-movie-title { margin-top: 4px; font-size: 16px; line-height: 1.4; word-break: keep-all; }
 
 .jr-after { margin-top: 22px; padding-top: 14px; border-top: 1px dashed var(--rule); }
@@ -287,20 +291,27 @@
 .jr-seen:focus-visible { outline: 2px solid #8a5300; outline-offset: 2px; }
 /* 관람평 공개: 종이 위의 작은 상자. 올라가는 것과 올라가지 않는 것을 먼저 알린다 */
 .jr-share { margin-top: 2px; font-family: var(--font-sans); }
-.jr-shared { margin-top: 8px; font-size: 12px; font-weight: 600; color: #8a5300; }
-.jr-share-box { margin-top: 10px; padding: 12px; border: 1px solid rgb(43 38 32 / 0.25); border-radius: 12px; background: rgb(255 255 255 / 0.4); }
-.jr-share-title { font-size: 13px; font-weight: 700; color: var(--ink); }
+.jr-shared { margin-top: 8px; font-size: 12px; font-weight: 600; color: var(--accent-ink); }
+/* 관람평 상자: 4px 단위 간격, 칸끼리 같은 높이(44)와 같은 모서리(8) */
+.jr-share-box { margin-top: 12px; padding: 16px; border: 1px solid var(--rule); border-radius: 12px; background: rgb(255 255 255 / 0.4); }
+.jr-share-title { font-size: 14px; font-weight: 700; color: var(--ink); }
 .jr-share-notice { margin-top: 4px; font-size: 12px; line-height: 1.5; color: var(--ink-soft); word-break: keep-all; }
-.jr-share-field { display: block; position: relative; margin-top: 10px; }
-.jr-share-field input { display: block; width: 100%; min-height: 44px; margin-top: 4px; padding: 0 48px 0 10px; border: 1px solid rgb(43 38 32 / 0.35); border-radius: 8px; background: rgb(255 255 255 / 0.7); font-size: 16px; color: var(--ink); }
-.jr-share-field input:focus-visible { outline: 2px solid #8a5300; outline-offset: 1px; }
-.jr-share-count { position: absolute; right: 10px; bottom: 13px; font-size: 11px; color: var(--ink-soft); }
-.jr-share-moods { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 6px; }
-.jr-share-moods legend { width: 100%; margin-bottom: 4px; }
-.jr-share-mood { min-height: 44px; padding: 0 12px; border: 1px solid rgb(43 38 32 / 0.35); border-radius: 999px; font-size: 13px; font-weight: 600; color: var(--ink-soft); cursor: pointer; }
-.jr-share-mood[aria-pressed="true"] { border-color: #8a5300; background: rgb(138 83 0 / 0.1); color: #8a5300; }
+.jr-share-field { display: block; position: relative; margin-top: 16px; }
+.jr-share-field input { display: block; width: 100%; height: 44px; margin-top: 8px; padding: 0 52px 0 12px; border: 1px solid var(--field-line); border-radius: 8px; background: rgb(255 255 255 / 0.7); font-size: 16px; color: var(--ink); }
+.jr-share-field input:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 1px; }
+.jr-share-count { position: absolute; right: 12px; bottom: 14px; font-size: 11px; font-variant-numeric: tabular-nums; color: var(--ink-soft); }
+.jr-share-moods { margin-top: 16px; min-width: 0; }
+.jr-share-moods legend { padding: 0; }
+/* 종이 폭이 좁아(360 화면에서 255px) 세 칩을 한 줄에 두면 글자가 잘린다. 방향 고르기처럼 왼쪽 정렬 목록 줄로 세운다 */
+.jr-share-moodrow { display: grid; gap: 8px; margin-top: 8px; }
+.jr-share-mood { height: 44px; min-width: 0; padding: 0 12px; text-align: left; border: 1px solid var(--field-line); border-radius: 8px; font-size: 13px; font-weight: 600; color: var(--ink-soft); white-space: nowrap; cursor: pointer; transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease; }
+.jr-share-mood[aria-pressed="true"] { border-color: var(--accent-ink); background: rgb(138 83 0 / 0.1); color: var(--accent-ink); }
+.jr-share-mood:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 1px; }
 .jr-share-error { margin-top: 8px; font-size: 12px; color: #a3321f; }
-.jr-share-actions { display: flex; gap: 8px; margin-top: 12px; }
+/* 올리기가 주 버튼이라 넓게, 닫기는 옆에 작게. 높이는 칸과 같은 44 */
+.jr-share-actions { display: flex; gap: 8px; margin-top: 16px; }
+.jr-share-actions .jr-btn { min-height: 44px; border-radius: 8px; }
+.jr-share-actions .jr-btn:first-child { flex: 1; }
 .jr-paper::-webkit-scrollbar { display: none; }
 /* 종이가 화면보다 길면 아랫단이 옅어져 아래로 이어진다는 것을 알린다(스크롤 막대를 숨긴 대신). 끝까지 내리면 사라진다 */
 @supports (animation-timeline: scroll()) {

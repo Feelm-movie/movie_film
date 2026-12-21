@@ -50,7 +50,10 @@
   /* 커서가 앞줄로 가면 종이가 되감긴다 */
   transition: transform 0.14s cubic-bezier(0.23, 1, 0.32, 1);
 }
-.ts-mark { display: inline-block; width: 0; height: 1em; vertical-align: baseline; }
+.ts-mark { position: relative; display: inline-block; width: 0; height: 1em; vertical-align: baseline; }
+/* 입력 막대: 지금 찍을 자리. 치는 동안은 켜져 있고, 멈추면 깜빡인다(글자마다 다시 켜진다) */
+.ts-focused .ts-mark::after { content: ""; position: absolute; left: 0; top: -0.05em; width: 2px; height: 1.15em; border-radius: 1px; background: currentColor; animation: ts-caret 1.06s steps(1) 0.5s infinite; }
+@keyframes ts-caret { 50% { opacity: 0; } }
 /* 예시 문장: RollingHint를 종이 위 타자 줄에 맞춰 놓는다 */
 .ts-hint { position: absolute; inset: auto 0 0 0; height: 28px; }
 .ts-hint [data-rolling-hint] { left: 0; right: 0; color: rgb(43 38 32 / 0.5); font-size: 16px; }
@@ -81,8 +84,9 @@
   background: linear-gradient(to bottom, #f6efdd 0%, var(--case) 45%, var(--case-dark) 100%);
   box-shadow: 0 1px 0 rgb(255 255 255 / 0.7) inset, 0 -2px 3px rgb(0 0 0 / 0.12) inset, 0 3px 6px rgb(0 0 0 / 0.4);
 }
-.ts-strike { animation: ts-strike 0.09s ease-out; }
-@keyframes ts-strike { 0% { transform: translateY(1.5px); } 100% { transform: none; } }
+/* 글자를 칠 때 활자 가이드가 눌렸다 올라온다: 빠르게 내려가고 부드럽게 돌아온다. 자주 일어나므로 짧게 */
+.ts-strike { animation: ts-strike 0.14s cubic-bezier(0.23, 1, 0.32, 1); transform-origin: 50% 100%; }
+@keyframes ts-strike { 0% { transform: none; } 25% { transform: translateY(3px) scaleY(0.94); } 100% { transform: none; } }
 .ts-pin { position: absolute; left: 50%; top: -7px; width: 2px; height: 8px; margin-left: -1px; background: #55555c; }
 .ts-pin::before { content: ""; position: absolute; left: -4px; top: 0; width: 10px; height: 2px; background: #55555c; }
 .ts-slot { position: absolute; left: 12px; top: 10px; width: 20px; height: 6px; border-radius: 3px; background: #2a2320; box-shadow: 0 1px 0 rgb(255 255 255 / 0.5); }
@@ -110,7 +114,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .ts-capsule, .ts-text { transition: none; }
-  .ts-strike, .ts-focused .ts-pin { animation: none; }
+  .ts-strike, .ts-focused .ts-pin, .ts-focused .ts-mark::after { animation: none; }
   .ts-key { transition: none; }
 }
 

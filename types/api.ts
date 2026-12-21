@@ -302,6 +302,7 @@ export const GA_EVENTS = [
   'journal_import',    // 기록 파일을 가져옴. added(새로 생긴 장 수)
   'journal_seen',      // 기록 종이에서 "봤어요"를 눌러 서랍에 넣음. movie_id
   'journal_poster_remove', // 서랍 포스터를 꾹 눌러 위로 밀어 뺌. 같이 보내는 값 없음
+  'journal_find_movie', // 본 영화가 없는 장에서 "영화 추천받기"를 눌러 홈으로 감. 같이 보내는 값 없음
   'journal_write',     // 종이에 글을 찍음. has_movie(그날 추천받은 영화가 있는 장인지). 글 내용과 길이는 보내지 않는다
   // crisis_shown은 일부러 뺌: 위기 안내는 GA로 보내지 않고 서버가 날짜별 횟수만 센다 (설계 문서 1.10.2)
 ] as const;

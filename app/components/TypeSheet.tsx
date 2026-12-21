@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  useEffect,
   useLayoutEffect,
   useRef,
   useState,
@@ -59,6 +60,14 @@ export default function TypeSheet({
   const input = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
   const [x, setX] = useState(0);
   const [shift, setShift] = useState(0); // 커서가 앞줄에 있으면 종이를 그만큼 되감아 내린다
+  // 웹에서 휠을 굴려 앞뒤 줄을 본다(12/21 태오). 0이면 커서 줄이 레일 위에 있다. 글을 치거나 커서가 움직이면 다시 0
+  const [peek, setPeek] = useState(0);
+  const shiftRef = useRef(0);
+  const peekRef = useRef(0);
+  shiftRef.current = shift;
+  peekRef.current = peek;
+  const room = useRef({ lh: 28, max: 0 }); // 한 줄 높이, 되감을 수 있는 가장 큰 거리
+  const form = useRef<HTMLFormElement>(null);
   // 커서 자리. 입력창 밖에 있을 때는 글 끝에 선다
   const [caret, setCaret] = useState<number | null>(null);
   const at = Math.min(caret ?? value.length, value.length);
@@ -86,11 +95,33 @@ export default function TypeSheet({
       );
       const lines = Math.max(1, Math.round(p.offsetHeight / LH));
       setShift(Math.max(0, lines - 1 - line) * LH);
+      room.current = { lh: LH, max: (lines - 1) * LH };
+      setPeek(0);
     };
     place();
     window.addEventListener("resize", place);
     return () => window.removeEventListener("resize", place);
   }, [value, at]);
+
+  useEffect(() => {
+    const el = form.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+      const { lh, max } = room.current;
+      if (max <= 0) return; // 한 줄뿐이면 종이가 굴러간다
+      const step = (e.deltaY > 0 ? -1 : 1) * lh; // 아래로 굴리면 뒷줄, 위로 굴리면 앞줄
+      const base = shiftRef.current;
+      const p = peekRef.current;
+      const next = Math.min(max, Math.max(0, base + p + step)) - base;
+      if (next === p) return; // 더 볼 줄이 없으면 종이가 굴러간다
+      e.preventDefault();
+      peekRef.current = next;
+      setPeek(next);
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, []);
 
   // 보이지 않는 입력창을 눌렀을 때: 종이에 보이는 글자 가운데 누른 자리를 찾아 커서를 거기로 옮긴다
   const pointAt = (cx: number, cy: number) => {
@@ -132,6 +163,7 @@ export default function TypeSheet({
 
   return (
     <form
+      ref={form}
       className={`ts ${bare ? "ts-bare" : ""} ${platen ? "ts-platen" : ""} ${focused ? "ts-focused" : ""}`}
       onSubmit={(e) => {
         e.preventDefault();
@@ -146,10 +178,14 @@ export default function TypeSheet({
         <div className="ts-lines" aria-hidden>
           <p
             className="ts-text"
-            style={{ transform: `translateY(${shift}px)` }}
+            style={{ transform: `translateY(${shift + peek}px)` }}
           >
             {value.slice(0, at)}
-            <span ref={mark} className="ts-mark" />
+            <span
+              ref={mark}
+              key={`${value.length}-${at}`}
+              className="ts-mark"
+            />
             {value.slice(at)}
           </p>
           {!value && <span className="ts-hint">{hint}</span>}
