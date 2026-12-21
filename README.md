@@ -3,8 +3,20 @@
 **한 줄 쓰면, 내 OTT에 있는 영화 딱 한 편.**
 지금 기분을 한 줄로 쓰면 그 마음을 읽고, 내가 쓰는 OTT에서 지금 볼 수 있는 영화 한 편을 골라 주는 감정 큐레이션 웹이에요.
 
-* 서비스 주소: https://moviefilm-kappa.vercel.app
+* 데모(서비스 주소): https://moviefilm-kappa.vercel.app
 * PRD: [`docs/designs/feelm-v1.md`](docs/designs/feelm-v1.md)
+* Figma 디자인 파일 (디자인: 이태오): https://www.figma.com/design/RgPit6KEmHAgYa7SO1k0NZ
+
+### Figma에서 보는 순서
+
+|페이지|담긴 것|
+|---|---|
+|[01 데모 컴포넌트](https://www.figma.com/design/RgPit6KEmHAgYa7SO1k0NZ?node-id=34-105)|처음 데모 때 만든 기본 부품(버튼, 입력창, 카드, 내비게이션, 피드백)|
+|[02 데모 화면](https://www.figma.com/design/RgPit6KEmHAgYa7SO1k0NZ?node-id=34-107)|처음 데모 화면(홈, AI 추천, 테마별 영화, 영화 일기, 찜, 프로필, 설정), 데스크톱 1440과 모바일 390|
+|[03 최종 컴포넌트](https://www.figma.com/design/RgPit6KEmHAgYa7SO1k0NZ?node-id=556-705)|지금 서비스에서 쓰는 부품(화면 컴포넌트, 흐름 부품, OTT 로고 칩, 아이콘, 포스터 색 카드, 기록 타자기 아이콘)|
+|[04 최종 화면](https://www.figma.com/design/RgPit6KEmHAgYa7SO1k0NZ?node-id=556-706)|2차 최종 흐름 01부터 11까지, 12/10 멘토 의견 반영 수정, 3차 기록 기능 화면|
+
+색과 글자 변수는 `Foundations` 페이지에, 날짜별 작업 기록은 구분선 아래 페이지(11/28부터 3차까지)에 그대로 있어요.
 
 ## 1\. 서비스 소개
 
