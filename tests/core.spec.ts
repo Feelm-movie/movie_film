@@ -24,7 +24,8 @@ test.describe("핵심 흐름", () => {
     await expect(page.getByText("오늘 많이 지쳤군요. 생각을 잠깐 내려놓을 영화를 골랐어요.")).toBeVisible();
     await expect(page.getByRole("heading", { name: "기생충" })).toBeVisible();
     await expect(page.getByText("몰입해서 다른 생각을 잊게 해 줄 영화예요.")).toBeVisible();
-    await expect(page.getByText(copy.result.watch.source)).toBeVisible(); // JustWatch 제공 (필수 표시)
+    // JustWatch 제공 (필수 표시). 폰은 맨 아래 출처 글 위, 웹은 보러 가기 아래에 있다(둘 중 하나만 보인다)
+    await expect(page.getByText(copy.result.watch.source).filter({ visible: true })).toHaveCount(1);
     await expect(page.getByText(copy.result.tmdbNotice)).toBeVisible(); // TMDB 출처 (필수 표시)
 
     // 보러 가기: 새 창으로, 서버가 준 주소 그대로

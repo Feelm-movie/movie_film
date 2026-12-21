@@ -295,3 +295,4 @@ body.onb-active .orb:not(.onb .orb) { opacity: 0; }
   .onb-chosen .onb-out { transform: translateX(calc(var(--k) * 44px)) rotate(calc(var(--k) * 9deg)); }
   .onb-chosen .onb-keep { transform: none; }
 }
+.onb-s3 { touch-action: none; } /* 카드 밖에서 끌어도 기울기가 끊기지 않게 */

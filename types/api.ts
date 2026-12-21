@@ -294,6 +294,15 @@ export const GA_EVENTS = [
   'review_submit',     // after_mood(bad|okay|good|not_yet)·movie_id
   'review_comment_submit', // 한줄평 남기기. movie_id·after_mood·result(shown|held|rejected). 글 내용은 보내지 않는다
   'comment_report',        // 한줄평 신고. movie_id, reason
+  // 기록 탭 (12/21): 얼마나 들어오고 얼마나 머무는지 본다. 쓴 글과 기분 한 줄은 어떤 이벤트에도 넣지 않는다
+  'journal_open',      // 기록 탭 진입. first_visit(타자기를 고른 적이 없는 사람)·page_count(남긴 장 수)
+  'journal_leave',     // 기록 탭을 나감(탭 이동, 닫기, 화면 숨김). dwell_sec(머문 초)·picked·wrote
+  'typewriter_pick',   // 타자기 고르기. typewriter(타자기 ID)·first_pick
+  'journal_export',    // 기록을 파일로 내보냄. 같이 보내는 값 없음
+  'journal_import',    // 기록 파일을 가져옴. added(새로 생긴 장 수)
+  'journal_seen',      // 기록 종이에서 "봤어요"를 눌러 서랍에 넣음. movie_id
+  'journal_poster_remove', // 서랍 포스터를 꾹 눌러 위로 밀어 뺌. 같이 보내는 값 없음
+  'journal_write',     // 종이에 글을 찍음. has_movie(그날 추천받은 영화가 있는 장인지). 글 내용과 길이는 보내지 않는다
   // crisis_shown은 일부러 뺌: 위기 안내는 GA로 보내지 않고 서버가 날짜별 횟수만 센다 (설계 문서 1.10.2)
 ] as const;
 export type GaEvent = (typeof GA_EVENTS)[number];

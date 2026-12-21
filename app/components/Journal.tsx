@@ -1,0 +1,743 @@
+"use client";
+
+import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { createPortal } from "react-dom";
+import { ChevronLeft, ChevronRight, Volume2, VolumeX } from "lucide-react";
+import { copy } from "@/content/copy";
+import { track } from "@/lib/client/analytics";
+import { sendComment } from "@/lib/client/api";
+import { COMMENT_MAX, COMMENT_MIN, type CommentMood } from "@/types/api";
+import {
+  DRAWER_SHOWN,
+  addShared,
+  addToDrawer,
+  hidePoster,
+  loadHidden,
+  loadDrawer,
+  loadShared,
+  mergeDrawer,
+  removeFromDrawer,
+  type DrawerMovie,
+} from "@/lib/client/drawer";
+import {
+  NOTE_MAX,
+  loadJournal,
+  paperDate,
+  writeNote,
+  type JournalPage,
+  exportJournal,
+  importJournal,
+  keepJournal,
+} from "@/lib/client/journal";
+import { tmdbImage } from "@/lib/client/tmdb";
+import { todayKey } from "@/lib/client/today";
+import {
+  SHELF_FAVORITES,
+  TYPEWRITERS,
+  loadTypewriter,
+  saveTypewriter,
+  FIRST_TYPEWRITER,
+  typewriterImage,
+  typewriterGuide,
+  typewriterPlaten,
+  typewriterSound,
+  type TypewriterId,
+} from "@/lib/client/typewriter";
+import {
+  loadTypeSoundOn,
+  playTypeSound,
+  prepareTypeSound,
+  saveTypeSoundOn,
+  typeSoundFor,
+} from "@/lib/client/typeSound";
+import TypeSheet from "./TypeSheet";
+import ShelfScene, { type ShelfPoster } from "./ShelfScene";
+import TypewriterPick from "./TypewriterPick";
+import "./journal.css";
+
+// 기록 (12/21 태오, Platen 참고): 날짜마다 종이 한 장을 옆으로 넘겨 본다.
+// 기록은 영화 리뷰(만족도 카드, 한줄평)와 별개다: 리뷰는 서버로 가서 다른 사람에게 보이고, 기록은 이 기기에만 남는 내 글이다 (12/21 태오).
+// 종이가 화면에 들어오면 글자가 타자기로 찍히듯 한 줄씩 나타난다. 감상은 종이 위에서 바로 쓰고 "종이에 찍기"로 남긴다.
+// paper: 종이 모양. 나중에 판매할 기록 모델링을 여기로 바꿔 끼운다(journal.css의 [data-paper]). 지금은 기본 종이 하나다.
+// 처음 들어오면 타자기를 고른다(TypewriterPick: 등장 → 진열 → 고르기). 고른 뒤에는 열자마자 오늘 종이에 바로 친다(Platen처럼). 오늘 장은 추천을 받지 않은 날에도 있다.
+// 열림 0.5초, 닫힘 0.22초(태오 규칙: 닫힘도 모션, 열림보다 짧게).
+const j = copy.journal;
+const LEAVE = 220;
+const line = (n: number) => ({ "--n": n }) as CSSProperties;
+
+export default function Journal({
+  onClose,
+  paper = "plain",
+}: {
+  onClose: () => void;
+  paper?: string;
+}) {
+  const [today] = useState(() => todayKey());
+  const [saved, setPages] = useState<JournalPage[]>(() => loadJournal());
+  // 오늘 장은 아직 아무것도 안 쓴 날에도 빈 종이로 보인다(저장은 글을 찍을 때 한다)
+  const pages = saved.some((p) => p.day === today)
+    ? saved
+    : [
+        ...saved,
+        { day: today, mood: "", movie: null, after: null, note: "", at: 0 },
+      ];
+  const [drawer, setDrawer] = useState<DrawerMovie[]>(() => loadDrawer());
+  const [typewriter, setTypewriter] = useState<TypewriterId | null>(() =>
+    loadTypewriter(),
+  );
+  const [stage, setStage] = useState<"intro" | "shelf" | "write">("intro");
+  // 측정: 기록 탭에 얼마나 들어오고 얼마나 머무는지만 본다(쓴 글은 보내지 않는다)
+  const visit = useRef({ picked: false, wrote: false });
+  useEffect(() => {
+    const t0 = Date.now();
+    let sent = false;
+    track("journal_open", {
+      first_visit: loadTypewriter() === null,
+      page_count: loadJournal().length,
+    });
+    const leave = () => {
+      const dwell = Math.round((Date.now() - t0) / 1000);
+      if (sent || Date.now() - t0 < 300) return; // 개발 모드의 두 번 그리기는 세지 않는다
+      sent = true;
+      track("journal_leave", { dwell_sec: dwell, ...visit.current });
+    };
+    // 화면을 꺼도(다른 앱으로 가도) 머문 시간이 남게 한다
+    const onHide = () => document.visibilityState === "hidden" && leave();
+    document.addEventListener("visibilitychange", onHide);
+    return () => {
+      document.removeEventListener("visibilitychange", onHide);
+      leave();
+    };
+  }, []);
+  // 기록 보관: 파일로 내보내고 가져온다(파일은 이 기기에만 생기고 어디로도 보내지 않는다)
+  const [backup, setBackup] = useState("");
+  const picker = useRef<HTMLInputElement>(null);
+  const exportFile = () => {
+    const text = exportJournal(drawer);
+    if (!text) return;
+    const url = URL.createObjectURL(
+      new Blob([text], { type: "application/json" }),
+    );
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `feelm-journal-${today}.json`;
+    a.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setBackup(j.exported);
+    track("journal_export");
+  };
+  const importFile = async (file: File | undefined) => {
+    if (!file) return;
+    const done =
+      file.size < 5_000_000 ? importJournal(await file.text()) : null;
+    if (!done) return setBackup(j.importFailed);
+    setPages(done.pages);
+    setDrawer(mergeDrawer(done.drawer));
+    setBackup(j.imported(done.added));
+    track("journal_import", { added: done.added });
+  };
+  // 관람평: 기록과 따로 적은 한 줄만, 사용자가 올리기를 누를 때만 그 영화의 한줄평으로 보낸다.
+  // 기록과 기분 한 줄은 보내지 않는다. GA에는 결과만 보낸다
+  const [shared, setShared] = useState<number[]>(() => loadShared());
+  const [sharing, setSharing] = useState<{
+    day: string;
+    text: string;
+    mood: CommentMood | null;
+    busy: boolean;
+  } | null>(null);
+  const [shareNote, setShareNote] = useState("");
+  const openShare = (p: JournalPage) => {
+    setShareNote("");
+    // 기록에서 가져오지 않는다. 빈 칸에서 영화 이야기만 새로 적는다
+    setSharing({
+      day: p.day,
+      text: "",
+      mood: p.after,
+      busy: false,
+    });
+  };
+  const sendShare = async (p: JournalPage) => {
+    if (!sharing || !sharing.mood || !p.movie || sharing.busy) return;
+    const movie = p.movie;
+    setSharing({ ...sharing, busy: true });
+    setShareNote("");
+    const r = await sendComment({
+      movie_id: movie.id,
+      mood: sharing.mood,
+      body: sharing.text.trim(),
+    });
+    track("review_comment_submit", {
+      movie_id: movie.id,
+      after_mood: sharing.mood,
+      result: r.ok ? r.status : "rejected",
+      source: "journal",
+    });
+    if (!r.ok) {
+      setSharing((s) => s && { ...s, busy: false });
+      return setShareNote(copy.review.commentError[r.error]);
+    }
+    setShared(addShared(movie.id));
+    setDrawer(addToDrawer(movie)); // 관람평을 올린 영화는 본 영화다
+    setShareNote(
+      r.status === "held" ? copy.review.commentHeld : copy.review.commentShown,
+    );
+    setSharing(null);
+  };
+  const picked = (id: TypewriterId) => {
+    track("typewriter_pick", {
+      typewriter: id,
+      first_pick: typewriter === null,
+    });
+    visit.current.picked = true;
+  };
+  // 3D를 그릴 수 없는 기기에서는 그림으로 된 책장을 쓴다
+  const [no3d, setNo3d] = useState(false);
+  // 기록에 들어올 때마다 책장부터 본다: 타자기를 꺼내 들어야 쓰기가 시작된다(이미 고른 사람도 같다. 쓰던 타자기를 다시 집거나 다른 것으로 바꾼다)
+  const todayEmpty = !saved.find((p) => p.day === today)?.note;
+  const [closing, setClosing] = useState(false);
+  const [active, setActive] = useState(Math.max(0, pages.length - 1));
+  // 쓰는 중인 날짜. 타자기를 이미 골랐고 오늘 글이 비어 있으면 열자마자 오늘 종이에 친다
+  const [writing, setWriting] = useState<string | null>(() =>
+    loadTypewriter() && todayEmpty ? today : null,
+  );
+  const [draft, setDraft] = useState("");
+  // 타자 소리: 고른 타자기의 소리 세트로 친다. 끄면 이 기기에 기억한다
+  const [soundOn, setSoundOn] = useState(() => loadTypeSoundOn());
+  const soundSet = typewriterSound(typewriter);
+  const type = (next: string) => {
+    if (soundOn) {
+      const kind = typeSoundFor(draft, next, NOTE_MAX);
+      if (kind) playTypeSound(soundSet, kind);
+    }
+    setDraft(next);
+  };
+  const [typedAt, setTypedAt] = useState<Record<string, number>>({}); // 날짜별로 다시 찍을 때 key를 바꾼다
+  const rail = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    // 처음 열면 가장 최근 장(오른쪽 끝)에서 시작한다
+    const r = rail.current;
+    if (r) r.scrollLeft = r.scrollWidth;
+  }, [stage]);
+
+  const close = () => {
+    if (closing) return;
+    setClosing(true);
+    window.setTimeout(onClose, LEAVE);
+  };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) =>
+      e.key === "Escape" && !writing && close();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+
+  // 지금 가운데에 있는 장을 센다(넘기는 화살표와 "n장 중 m장")
+  const onScroll = () => {
+    const r = rail.current;
+    if (!r) return;
+    const w = r.firstElementChild
+      ? (r.firstElementChild as HTMLElement).offsetWidth
+      : 1;
+    setActive(
+      Math.min(pages.length - 1, Math.max(0, Math.round(r.scrollLeft / w))),
+    );
+  };
+  // 웹: 마우스가 종이 밖(어두운 여백)에 있어도 휠을 굴리면 지금 보는 종이가 위아래로 움직인다
+  const onWheel = (e: React.WheelEvent) => {
+    if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return; // 옆으로 넘기는 손짓은 그대로 둔다
+    if ((e.target as HTMLElement).closest(".jr-paper")) return; // 종이 위에서는 브라우저가 알아서 굴린다
+    rail.current?.children[active]
+      ?.querySelector(".jr-paper")
+      ?.scrollBy({ top: e.deltaY });
+  };
+  const go = (d: number) => {
+    const r = rail.current;
+    const el = r?.children[active + d] as HTMLElement | undefined;
+    el?.scrollIntoView({
+      behavior: "smooth",
+      inline: "center",
+      block: "nearest",
+    });
+  };
+
+  const startWrite = (p: JournalPage) => {
+    setWriting(p.day);
+    setDraft(p.note);
+  };
+  const stamp = (p: JournalPage) => {
+    if (soundOn) playTypeSound(soundSet, "return");
+    setPages(writeNote(p.day, draft));
+    keepJournal();
+    track("journal_write", { has_movie: p.movie !== null });
+    visit.current.wrote = true;
+    setTypedAt((t) => ({ ...t, [p.day]: Date.now() }));
+    setWriting(null);
+  };
+
+  // 서랍의 포스터: 봤다고 알려 준 영화만 꽂힌다(최근 것부터, 열 장까지). 뒷면에는 그 영화가 적힌 장의 기록이 보인다.
+  // 본 영화가 다섯 편이 안 되면 남는 자리는 기본으로 꽂아 둔 영화가 채운다
+  const [hidden, setHidden] = useState<string[]>(() => loadHidden());
+  const shelfPosters: ShelfPoster[] = [];
+  for (const m of drawer) {
+    if (!m.poster || shelfPosters.length >= DRAWER_SHOWN) continue;
+    const page = [...saved].reverse().find((p) => p.movie?.id === m.id);
+    shelfPosters.push({
+      src: tmdbImage(m.poster, "w342"),
+      title: m.title,
+      id: m.id,
+      day: page?.day,
+      mood: page?.mood,
+      note: page?.note,
+    });
+  }
+  for (const f of SHELF_FAVORITES) {
+    const src = tmdbImage(f.poster, "w342");
+    if (
+      shelfPosters.length < 5 &&
+      !hidden.includes(src) &&
+      !shelfPosters.some((x) => x.src === src)
+    )
+      shelfPosters.push({ src, title: f.title });
+  }
+
+  return createPortal(
+    <div
+      className={`jr ${closing ? "jr-closing" : ""}`}
+      role="dialog"
+      aria-modal="true"
+      aria-label={j.title}
+      data-paper={paper}
+      style={
+        {
+          "--tw-case": TYPEWRITERS.find((t) => t.id === typewriter)?.body,
+        } as CSSProperties
+      }
+    >
+      <header className="jr-top">
+        <h2 className="jr-title">{j.title}</h2>
+        {stage === "write" && pages.length > 1 && (
+          <span className="jr-count">{j.page(active + 1, pages.length)}</span>
+        )}
+        {stage === "write" && (
+          <button
+            type="button"
+            className="jr-sound home-press"
+            aria-label={soundOn ? j.soundOff : j.soundOn}
+            aria-pressed={soundOn}
+            onClick={() => {
+              const on = !soundOn;
+              setSoundOn(on);
+              saveTypeSoundOn(on);
+              if (on) prepareTypeSound(soundSet);
+            }}
+          >
+            {soundOn ? (
+              <Volume2 size={20} aria-hidden />
+            ) : (
+              <VolumeX size={20} aria-hidden />
+            )}
+          </button>
+        )}
+        {stage === "write" && (
+          <button
+            type="button"
+            className="jr-change home-press"
+            aria-label={j.change}
+            onClick={() => {
+              setWriting(null);
+              setStage("shelf");
+            }}
+          >
+            {/* 글씨 대신 지금 쓰는 타자기를 놓는다. 누르면 진열대로 간다 (12/21 태오) */}
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={typewriterImage(typewriter ?? FIRST_TYPEWRITER)}
+              alt=""
+              width={44}
+              height={44}
+              draggable={false}
+            />
+          </button>
+        )}
+      </header>
+
+      {stage !== "write" ? (
+        no3d ? (
+          <TypewriterPick
+            key={stage}
+            start={stage}
+            current={typewriter}
+            posters={shelfPosters.map((p) => p.src)}
+            onPick={(id) => {
+              picked(id);
+              saveTypewriter(id);
+              setTypewriter(id);
+              if (soundOn) prepareTypeSound(typewriterSound(id));
+              setStage("write");
+              if (todayEmpty) {
+                setWriting(today);
+                setDraft("");
+              }
+            }}
+          />
+        ) : (
+          <ShelfScene
+            key={stage}
+            start={stage}
+            current={typewriter}
+            posters={shelfPosters}
+            onPosterRemove={(p) => {
+              // 기록은 그대로 두고 서랍에서만 뺀다
+              if (p.id !== undefined) {
+                removeFromDrawer(p.id);
+                setDrawer(loadDrawer());
+              } else setHidden(hidePoster(p.src));
+              track("journal_poster_remove", {});
+            }}
+            onPick={(id) => {
+              picked(id);
+              saveTypewriter(id);
+              setTypewriter(id);
+              if (soundOn) prepareTypeSound(typewriterSound(id));
+              setStage("write");
+              if (todayEmpty) {
+                setWriting(today);
+                setDraft("");
+              }
+            }}
+            onFail={() => setNo3d(true)}
+          />
+        )
+      ) : (
+        <>
+          <div
+            className="jr-rail no-scrollbar"
+            ref={rail}
+            onScroll={onScroll}
+            onWheel={onWheel}
+          >
+            {pages.map((p, i) => {
+              return (
+                <section
+                  key={p.day}
+                  className="jr-slot"
+                  aria-label={paperDate(p.day)}
+                >
+                  <article
+                    className={`jr-paper ${i === active ? "jr-on" : ""}`}
+                    style={
+                      { "--tilt": `${i % 2 ? 0.7 : -0.6}deg` } as CSSProperties
+                    }
+                  >
+                    <p className="jr-date jr-type" style={line(0)}>
+                      {paperDate(p.day)}
+                    </p>
+                    <hr className="jr-rule" />
+                    {p.mood && (
+                      <>
+                        <p className="jr-label jr-type" style={line(1)}>
+                          {j.mood}
+                        </p>
+                        <p className="jr-mood jr-type" style={line(2)}>
+                          “{p.mood}”
+                        </p>
+                      </>
+                    )}
+
+                    {p.movie && (
+                      <div className="jr-movie jr-type" style={line(3)}>
+                        <figure className="jr-poster">
+                          <span className="jr-tape jr-tape-l" aria-hidden />
+                          <span className="jr-tape jr-tape-r" aria-hidden />
+                          {p.movie.poster ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                              src={tmdbImage(p.movie.poster, "w342")}
+                              alt={`${p.movie.title} ${copy.result.poster}`}
+                              width={92}
+                              height={138}
+                              loading="lazy"
+                              draggable={false}
+                              // 포스터를 못 불러오면 깨진 그림 대신 빈 종이 자리를 둔다
+                              onError={(e) =>
+                                e.currentTarget.replaceWith(
+                                  Object.assign(
+                                    document.createElement("span"),
+                                    {
+                                      className: "jr-noposter",
+                                    },
+                                  ),
+                                )
+                              }
+                            />
+                          ) : (
+                            <span className="jr-noposter" aria-hidden />
+                          )}
+                        </figure>
+                        <div className="jr-movie-text">
+                          <p className="jr-label">{j.movie}</p>
+                          {/* 봤다고 알려 주면 포스터가 책장 서랍에 꽂힌다. 다시 누르면 뺀다 */}
+                          {(() => {
+                            const m = p.movie;
+                            const on = drawer.some((d) => d.id === m.id);
+                            return (
+                              <button
+                                type="button"
+                                className="jr-seen home-press"
+                                aria-pressed={on}
+                                onClick={() => {
+                                  setDrawer(
+                                    on
+                                      ? removeFromDrawer(m.id)
+                                      : addToDrawer(m),
+                                  );
+                                  if (!on)
+                                    track("journal_seen", { movie_id: m.id });
+                                }}
+                              >
+                                {on ? j.seenOn : j.seen}
+                              </button>
+                            );
+                          })()}
+                          <p className="jr-movie-title">{p.movie.title}</p>
+                        </div>
+                      </div>
+                    )}
+
+                    {
+                      <div className="jr-after">
+                        <p className="jr-label jr-type" style={line(4)}>
+                          {j.after}
+                        </p>
+                        {writing === p.day ? (
+                          <div className="jr-write">
+                            {/* 감상은 종이 위에서 타자로 친다: 레일 위의 캡슐이 글자를 따라 움직인다 (TypeSheet) */}
+                            <TypeSheet
+                              bare
+                              multiline
+                              autoFocus
+                              platen={typewriterPlaten(typewriter)}
+                              guide={typewriterGuide(typewriter)}
+                              value={draft}
+                              onChange={type}
+                              onSubmit={() => draft.trim() && stamp(p)}
+                              onFocusChange={() => {}}
+                              label={j.after}
+                              submitLabel={j.save}
+                              maxLength={NOTE_MAX}
+                              tooLong={false}
+                              hint={
+                                <span className="ts-typehint">
+                                  {j.placeholder}
+                                </span>
+                              }
+                            />
+                            <button
+                              type="button"
+                              className="jr-btn jr-btn-ghost home-press"
+                              onClick={() => setWriting(null)}
+                            >
+                              {j.cancel}
+                            </button>
+                          </div>
+                        ) : (
+                          <div
+                            key={typedAt[p.day] ?? 0}
+                            className="jr-type"
+                            style={line(5)}
+                          >
+                            {p.note ? (
+                              <>
+                                {p.note && <p className="jr-note">{p.note}</p>}
+                              </>
+                            ) : (
+                              <p className="jr-muted">{j.noAfter}</p>
+                            )}
+                            <button
+                              type="button"
+                              className="jr-link home-press"
+                              onClick={() => startWrite(p)}
+                            >
+                              {p.note ? j.edit : j.write}
+                            </button>
+                            {/* 관람평: 영화가 찍힌 장에서 기록과 따로 적는다. 기록은 올라가지 않는다 */}
+                            {p.movie && (
+                              <div className="jr-share">
+                                {shared.includes(p.movie.id) ? (
+                                  <p className="jr-shared" role="status">
+                                    {shareNote || j.shared}
+                                  </p>
+                                ) : sharing?.day !== p.day ? (
+                                  <button
+                                    type="button"
+                                    className="jr-link home-press"
+                                    onClick={() => openShare(p)}
+                                  >
+                                    {j.share}
+                                  </button>
+                                ) : (
+                                  <form
+                                    className="jr-share-box"
+                                    onSubmit={(e) => {
+                                      e.preventDefault();
+                                      void sendShare(p);
+                                    }}
+                                  >
+                                    <p className="jr-share-title">
+                                      {j.shareTitle}
+                                    </p>
+                                    <p className="jr-share-notice">
+                                      {j.shareNotice}
+                                    </p>
+                                    <label className="jr-share-field">
+                                      <span className="jr-label">
+                                        {j.shareLabel}
+                                      </span>
+                                      <input
+                                        value={sharing.text}
+                                        placeholder={
+                                          copy.review.commentPlaceholder
+                                        }
+                                        maxLength={COMMENT_MAX}
+                                        autoComplete="off"
+                                        onChange={(e) =>
+                                          setSharing({
+                                            ...sharing,
+                                            text: e.target.value,
+                                          })
+                                        }
+                                      />
+                                      <span className="jr-share-count">
+                                        {sharing.text.length}/{COMMENT_MAX}
+                                      </span>
+                                    </label>
+                                    <fieldset className="jr-share-moods">
+                                      <legend className="jr-label">
+                                        {j.shareMood}
+                                      </legend>
+                                      {copy.review.choices.map((c) => (
+                                        <button
+                                          key={c.mood}
+                                          type="button"
+                                          className="jr-share-mood home-press"
+                                          aria-pressed={sharing.mood === c.mood}
+                                          onClick={() =>
+                                            setSharing({
+                                              ...sharing,
+                                              mood: c.mood as CommentMood,
+                                            })
+                                          }
+                                        >
+                                          {c.label}
+                                        </button>
+                                      ))}
+                                    </fieldset>
+                                    {shareNote && (
+                                      <p
+                                        className="jr-share-error"
+                                        role="alert"
+                                      >
+                                        {shareNote}
+                                      </p>
+                                    )}
+                                    <div className="jr-share-actions">
+                                      <button
+                                        type="submit"
+                                        className="jr-btn home-press"
+                                        disabled={
+                                          sharing.busy ||
+                                          !sharing.mood ||
+                                          sharing.text.trim().length <
+                                            COMMENT_MIN
+                                        }
+                                      >
+                                        {sharing.busy
+                                          ? copy.review.commentSending
+                                          : j.shareSend}
+                                      </button>
+                                      <button
+                                        type="button"
+                                        className="jr-btn jr-btn-ghost home-press"
+                                        onClick={() => setSharing(null)}
+                                      >
+                                        {j.shareClose}
+                                      </button>
+                                    </div>
+                                  </form>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    }
+                  </article>
+                </section>
+              );
+            })}
+          </div>
+
+          <footer className="jr-foot">
+            <button
+              type="button"
+              className="jr-arrow home-press"
+              aria-label={j.prev}
+              onClick={() => go(-1)}
+              disabled={active <= 0}
+            >
+              <ChevronLeft size={22} />
+            </button>
+            <p className="jr-privacy">
+              {j.privacy}
+              <br />
+              {copy.result.tmdbNotice}
+            </p>
+            <button
+              type="button"
+              className="jr-arrow home-press"
+              aria-label={j.next}
+              onClick={() => go(1)}
+              disabled={active >= pages.length - 1}
+            >
+              <ChevronRight size={22} />
+            </button>
+          </footer>
+          <div className="jr-backup">
+            <button
+              type="button"
+              className="jr-backup-btn home-press"
+              onClick={exportFile}
+              disabled={saved.length === 0}
+            >
+              {j.exportFile}
+            </button>
+            <button
+              type="button"
+              className="jr-backup-btn home-press"
+              onClick={() => picker.current?.click()}
+            >
+              {j.importFile}
+            </button>
+            <input
+              ref={picker}
+              type="file"
+              accept="application/json,.json"
+              className="sr-only"
+              tabIndex={-1}
+              aria-label={j.importFile}
+              onChange={(e) => {
+                void importFile(e.target.files?.[0]);
+                e.target.value = "";
+              }}
+            />
+            <p className="jr-backup-note" role="status">
+              {backup}
+            </p>
+          </div>
+        </>
+      )}
+    </div>,
+    document.body, // 탭을 눌러야 열리므로 브라우저에서만 그려진다
+  );
+}
