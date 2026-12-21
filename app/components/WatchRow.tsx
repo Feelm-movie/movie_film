@@ -12,13 +12,15 @@ type Props = {
   title: string;
   /** 보러 가기를 눌러 실제로 넘어갈 때 부른다 (GA ott_click) */
   onGo: (provider: Provider) => void;
+  /** bar: 폰에서 화면 아래에 붙는 막대(12/10 Figma 수정안). 기본은 카드 아래에 흘러가는 줄(웹) */
+  variant?: "row" | "bar";
 };
 
 // 볼 수 있는 곳 (v1 시안): OTT마다 "보러 가기" 버튼이 하나씩 있고, 폰에서는 옆으로 밀어서 고른다.
 // 밀 수 있다는 단서 넷: 개수 표기("3곳"), 오른쪽에 걸쳐 보이는 다음 버튼, 아래의 점, 처음 한 번의 살짝 움직임.
 // 한 곳뿐이면 꽉 찬 버튼 하나다. 1024px부터는 화면이 넓으니 밀지 않고 한꺼번에 다 보여 준다.
 // 내 OTT를 앞에 둔다.
-export default function WatchRow({ providers, title, onGo }: Props) {
+export default function WatchRow({ providers, title, onGo, variant = "row" }: Props) {
   const rail = useRef<HTMLDivElement>(null);
   const [active, setActive] = useState(0);
 
@@ -48,6 +50,7 @@ export default function WatchRow({ providers, title, onGo }: Props) {
   };
 
   if (list.length === 0) return null;
+  if (variant === "bar") return <WatchBar list={list} title={title} onGo={onGo} />;
 
   return (
     <section aria-label={copy.result.watch.label}>
@@ -136,6 +139,72 @@ export default function WatchRow({ providers, title, onGo }: Props) {
 
       {/* 볼 수 있는 곳 정보의 출처 표시 (필수) */}
       <p className={`min-h-4 px-4 text-center text-[11px] text-ink-muted lg:mt-2 ${many ? "mt-0.5" : "mt-2"}`}>{copy.result.watch.source}</p>
+    </section>
+  );
+}
+
+// 폰의 아래 고정 막대 (12/10 Figma "수정 / G1 추천 결과 (보러 가기 아래 고정)", 멘토 의견 반영).
+// 스크롤해도 항상 보인다. 같은 폭의 네모 버튼이고 첫 버튼(내 OTT가 앞)만 앰버, 나머지는 어두운 면이다.
+// 두 곳까지는 폭을 나눠 채우고, 세 곳부터는 옆으로 넘기며 세 번째가 오른쪽 끝에 걸쳐 보이고 아래 점이 위치를 알려 준다.
+// 결과 화면 맨 끝에 두고 sticky로 붙여서, 마지막까지 내리면 출처 글 아래 제자리에 선다(내용을 가리지 않는다)
+function WatchBar({ list, title, onGo }: { list: Provider[]; title: string; onGo: (provider: Provider) => void }) {
+  const rail = useRef<HTMLDivElement>(null);
+  const [active, setActive] = useState(0);
+  const slide = list.length > 2;
+  const onScroll = () => {
+    const el = rail.current;
+    const first = el?.firstElementChild as HTMLElement | null;
+    if (!el || !first) return;
+    setActive(Math.min(list.length - 1, Math.round(el.scrollLeft / (first.offsetWidth + 8))));
+  };
+  return (
+    <section aria-label={copy.result.watch.label} className="border-t border-line bg-bg pt-3 pb-[22px]">
+      <div ref={rail} onScroll={onScroll} className={`no-scrollbar flex gap-2 px-4 ${slide ? "snap-x snap-mandatory scroll-px-4 overflow-x-auto" : ""}`}>
+        {list.map((p, i) => {
+          const local = (OTT_LOGO as Partial<Record<OttId, { src: string; w: number }>>)[p.id];
+          return (
+            <a
+              key={p.id}
+              href={p.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={() => onGo(p)}
+              className={`home-press flex h-13 cursor-pointer items-center justify-center gap-1.5 overflow-clip rounded-[10px] px-2 py-1 ${slide ? "w-40 shrink-0 snap-start" : "min-w-0 flex-1"} ${
+                i === 0 ? "bg-amber text-black hover:bg-amber-soft" : "bg-surface-2 text-ink"
+              }`}
+            >
+              <span className="grid h-[29px] w-[55px] shrink-0 place-items-center rounded-full bg-white px-1.5">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={local?.src ?? tmdbImage(p.logo_path, "w92")}
+                  alt=""
+                  draggable={false}
+                  style={local ? { width: Math.round(local.w * 0.72) } : undefined}
+                  className={local ? "h-auto max-w-none shrink-0" : "size-6 rounded-md object-cover"}
+                />
+              </span>
+              <span className="truncate text-[15px] leading-[1.45] font-semibold">
+                <span className="sr-only">
+                  {copy.ott.names[p.id]}
+                  {copy.result.watch.go.replace(copy.result.watch.goShort, "")}
+                </span>
+                {copy.result.watch.goShort}
+              </span>
+              <span className="sr-only">
+                ({title}, {copy.result.watch.newTab}
+                {p.is_my_ott ? `, ${copy.ott.mine}` : ""})
+              </span>
+            </a>
+          );
+        })}
+      </div>
+      {slide && (
+        <div aria-hidden className="mt-2.5 flex justify-center gap-2.5">
+          {list.map((p, i) => (
+            <span key={p.id} className={`h-[5px] rounded-[3px] transition-all duration-300 motion-reduce:transition-none ${i === active ? "w-4 bg-amber-soft" : "w-[5px] bg-ink-muted"}`} />
+          ))}
+        </div>
+      )}
     </section>
   );
 }

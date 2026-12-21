@@ -1,21 +1,80 @@
 "use client";
 
-import { Fragment, useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+} from "react";
 import { flushSync } from "react-dom";
 import { ArrowRight, CircleAlert, RotateCw } from "lucide-react";
-import { EMOTION_DIRECTIONS, UNKNOWN_DIRECTIONS, directionOptions, MAX_DISLIKED, type CommentMood, MAX_LIKED, MAX_SHOWN, type DirectionId, type EmotionId, type OttId, type Provider, type RecommendSuccess, type Reject, type ReportReason, type SeenMovie } from "@/types/api";
+import {
+  EMOTION_DIRECTIONS,
+  UNKNOWN_DIRECTIONS,
+  directionOptions,
+  MAX_DISLIKED,
+  type CommentMood,
+  MAX_LIKED,
+  MAX_SHOWN,
+  type DirectionId,
+  type EmotionId,
+  type OttId,
+  type Provider,
+  type RecommendSuccess,
+  type Reject,
+  type ReportReason,
+  type SeenMovie,
+} from "@/types/api";
 import { copy } from "@/content/copy";
-import { requestEmotion, requestRecommend, sendComment, sendReport, warm, type ClientError } from "@/lib/client/api";
-import { MY_OTT_KEY, ottValue, setMyOttProperty, track } from "@/lib/client/analytics";
+import {
+  requestEmotion,
+  requestRecommend,
+  sendComment,
+  sendReport,
+  warm,
+  type ClientError,
+} from "@/lib/client/api";
+import {
+  MY_OTT_KEY,
+  ottValue,
+  setMyOttProperty,
+  track,
+} from "@/lib/client/analytics";
 import { nextRecIndex } from "@/lib/client/recIndex";
-import { DISLIKED_KEY, LIKED_KEY, SEEN_KEY, addSeen, cleanSeen } from "@/lib/client/seen";
+import {
+  DISLIKED_KEY,
+  LIKED_KEY,
+  SEEN_KEY,
+  addSeen,
+  cleanSeen,
+} from "@/lib/client/seen";
 import { useStored } from "@/lib/client/storage";
-import { TODAY_KEY, addToday, cleanToday, type TodayMovie } from "@/lib/client/today";
+import {
+  TODAY_KEY,
+  addToday,
+  cleanToday,
+  type TodayMovie,
+} from "@/lib/client/today";
 import { tmdbImage } from "@/lib/client/tmdb";
-import { REVIEW_ASKED_KEY, WATCHED_KEY, addAsked, addWatched, cleanAsked, cleanWatched, dueReview, type Watched } from "@/lib/client/watched";
+import {
+  REVIEW_ASKED_KEY,
+  WATCHED_KEY,
+  addAsked,
+  addWatched,
+  cleanAsked,
+  cleanWatched,
+  dueReview,
+  type Watched,
+} from "@/lib/client/watched";
 import FaceIcon from "./FaceIcon";
 import ReviewCard, { type AfterMood } from "./ReviewCard";
 import FirstAsk, { softRise } from "./FirstAsk";
+import Journal from "./Journal";
+import TabBar from "./TabBar";
+import { writeMood, writeResult } from "@/lib/client/journal";
+import { addToDrawer } from "@/lib/client/drawer";
 import InfoTip from "./InfoTip";
 import Orb, { type OrbState } from "./Orb";
 import OttPicker from "./OttPicker";
@@ -29,31 +88,74 @@ import "./home.css";
 // welcome: 내 OTT를 고른 적 없는 사람에게 input보다 먼저 나오는 질문 하나짜리 화면 (11/30 태오 비교 시안)
 // crisis: 힘든 마음이 느껴지는 글이면 영화보다 상담 안내가 먼저 나온다 / error: 오류
 // noMore: "다른 영화 추천"을 거듭 눌러 이 감정·방향으로 보여 줄 영화가 더 없을 때의 안내 (11/27 태오 시안)
-type Phase = "welcome" | "input" | "reading" | "direction" | "finding" | "picking" | "crisis" | "error" | "noMore" | "result";
+type Phase =
+  | "welcome"
+  | "input"
+  | "reading"
+  | "direction"
+  | "finding"
+  | "picking"
+  | "crisis"
+  | "error"
+  | "noMore"
+  | "result";
 type Sent = { text: string; chipId?: string };
 // 서버가 읽은 감정. guess = AI가 문장에서 짐작한 방향(칩을 미리 강조), keywords = 문장 속 감정 단어(밑줄)
 // unknown: 감정을 못 읽었을 때(태오 시안 11/30). 감정을 되묻지 않고 어느 감정에도 통하는 방향 칩 넷을 바로 보여 준다.
 // 이때 emotion은 자리만 채운 값이고, 실제로 보내는 감정은 고른 방향에 맞춰 UNKNOWN_EMOTION_OF에서 정한다
-type Read = { emotion: EmotionId; guess: DirectionId | null; keywords: string[]; unknown?: boolean };
+type Read = {
+  emotion: EmotionId;
+  guess: DirectionId | null;
+  keywords: string[];
+  unknown?: boolean;
+};
 // 서버는 감정과 방향을 같이 받는다. 감정 없이 방향만 고른 사람에게는 그 방향을 가진 감정 중 가장 무난한 쪽을 쓴다(시안의 UNKNOWN_LINEUP과 같다)
-const UNKNOWN_EMOTION_OF: Partial<Record<DirectionId, EmotionId>> = { rest: "tired", laugh: "tired", thrill: "listless", energy: "tired" };
+const UNKNOWN_EMOTION_OF: Partial<Record<DirectionId, EmotionId>> = {
+  rest: "tired",
+  laugh: "tired",
+  thrill: "listless",
+  energy: "tired",
+};
 // 문장에서 읽은 바람(guess)이 그 감정의 칩 목록에 없으면 맨 앞에 칩을 하나 더한다(설계 v2: "외로운데 힘 나는 영화"에 힘 얻기 칩이 없던 문제)
 const directionsOf = (r: Read): DirectionId[] => {
   const options = directionOptions(r.emotion, !r.unknown);
-  return r.guess && !options.includes(r.guess) ? [r.guess, ...options] : options;
+  return r.guess && !options.includes(r.guess)
+    ? [r.guess, ...options]
+    : options;
 };
-const defaultOf = (r: Read) => (r.unknown ? UNKNOWN_DIRECTIONS[0] : EMOTION_DIRECTIONS[r.emotion].default);
+const defaultOf = (r: Read) =>
+  r.unknown ? UNKNOWN_DIRECTIONS[0] : EMOTION_DIRECTIONS[r.emotion].default;
 const labelOf = (r: Read, dir: DirectionId) =>
   r.unknown
-    ? ((copy.direction.unknownLabels as Partial<Record<DirectionId, string>>)[dir] ?? copy.direction.anyLabels[dir])
-    : ((copy.direction.labels[r.emotion] as Partial<Record<DirectionId, string>>)[dir] ?? copy.direction.anyLabels[dir]);
+    ? ((copy.direction.unknownLabels as Partial<Record<DirectionId, string>>)[
+        dir
+      ] ?? copy.direction.anyLabels[dir])
+    : ((
+        copy.direction.labels[r.emotion] as Partial<Record<DirectionId, string>>
+      )[dir] ?? copy.direction.anyLabels[dir]);
 // emotionRead: false = 감정을 못 읽어 emotion이 자리만 채운 값. 서버에 그대로 알려, 건네는 말이 감정을 단정하지 않게 한다(12/12)
 // skipped: true = "그냥 골라 주세요"로 정해진 방향. 서버에 알려, 건네는 말이 사용자가 그 방향을 고른 것처럼 말하지 않게 한다(12/12)
-type Choice = { emotion: EmotionId; direction: DirectionId; emotionRead?: false; skipped?: true };
+type Choice = {
+  emotion: EmotionId;
+  direction: DirectionId;
+  emotionRead?: false;
+  skipped?: true;
+};
 // 만족도 카드 이벤트에 붙이는 값: 그 영화를 추천받았을 때의 추천 번호·감정·방향 칩. 예전 기록에는 없어서 그때는 보내지 않는다(track이 undefined를 뺀다)
-const reviewContext = (w: Watched) => ({ recommendation_id: w.rec_id, emotion: w.emotion, direction: w.direction });
+const reviewContext = (w: Watched) => ({
+  recommendation_id: w.rec_id,
+  emotion: w.emotion,
+  direction: w.direction,
+});
 // 오류 화면의 "다시 시도"가 어느 단계를 다시 할지 기억한다. again = "다른 영화 추천"으로 보낸 요청인지
-type Step = { kind: "emotion"; skipCrisisCheck?: boolean } | { kind: "recommend"; choice: Choice; emotionWaitMs: number; again?: boolean };
+type Step =
+  | { kind: "emotion"; skipCrisisCheck?: boolean }
+  | {
+      kind: "recommend";
+      choice: Choice;
+      emotionWaitMs: number;
+      again?: boolean;
+    };
 
 const INPUT_MAX = 300; // 서버도 같은 값으로 거절한다 (invalid_input)
 // 하-1(QA 11/27 "300자를 넘기면 안내 없이 잘려요"): 이만큼 남았을 때부터 입력창 아래에 글자 수를 보여 준다 (v1 시안 값)
@@ -65,41 +167,90 @@ const SLOW_AFTER_MS = 10_000; // 이만큼 넘게 기다리면 문구를 바꾼�
 // 중-8: 방향을 고른 뒤에는 더 일찍 문구를 바꿔, 멈춘 게 아니라 아직 일하는 중임을 다시 알린다 (v1 시안 값)
 const FINDING_SLOW_MS = 3500;
 // 찾는 중에 칩이 흐려지고 살짝 물러나는 전환 (v1 시안: 확 들어와서 천천히 멈춘다)
-const WAIT_SHIFT: CSSProperties = { transitionDuration: "500ms", transitionTimingFunction: "cubic-bezier(0.1, 1, 0.1, 1)" };
+const WAIT_SHIFT: CSSProperties = {
+  transitionDuration: "500ms",
+  transitionTimingFunction: "cubic-bezier(0.1, 1, 0.1, 1)",
+};
 const NO_REJECTS: Reject[] = []; // 응답에 연출용 후보가 없을 때 쓰는 빈 목록 (매번 새로 만들지 않게 밖에 둔다)
 
 // 결과 화면의 "다른 후보도 고민했어요"에 넣을 후보: 고르는 과정 연출에 나온 후보 그대로다(0~4편, 우현 결정 11/27).
 // 연출에서 지나간 후보를 결과에서 다시 볼 수 있게 하는 칸이라, 연출과 같은 목록(shownRejects)을 쓴다.
 // 1편뿐이어도 보여 주고, 한 편도 없으면 칸 자체가 나오지 않는다.
 // 후보로 바꾼 뒤(swapId)에는 바꾼 영화가 빠지고, 처음 추천작이 맨 앞에 "처음에 골라 드린 영화예요"로 들어간다(태오 시안 11/30)
-function consideredOf(result: RecommendSuccess, swapId: number | null): Considered[] {
-  const list = shownRejects(result.rejects ?? NO_REJECTS, result.movie.id).map((r) => ({ id: r.id, title: r.title, posterPath: r.poster_path, reason: r.reason, movie: r.movie }));
+function consideredOf(
+  result: RecommendSuccess,
+  swapId: number | null,
+): Considered[] {
+  const list = shownRejects(result.rejects ?? NO_REJECTS, result.movie.id).map(
+    (r) => ({
+      id: r.id,
+      title: r.title,
+      posterPath: r.poster_path,
+      reason: r.reason,
+      movie: r.movie,
+    }),
+  );
   if (swapId === null) return list;
-  const first = { id: result.movie.id, title: result.movie.title, posterPath: result.movie.poster_path, reason: copy.result.swap.first, movie: result.movie };
+  const first = {
+    id: result.movie.id,
+    title: result.movie.title,
+    posterPath: result.movie.poster_path,
+    reason: copy.result.swap.first,
+    movie: result.movie,
+  };
   return [first, ...list.filter((c) => c.id !== swapId)];
 }
 
 // 후보로 바꿨으면 그 영화를 주인공으로 한 결과. 나머지(말 걸기·추천 번호·GA 값)는 처음 결과 그대로 쓴다
-function viewOf(result: RecommendSuccess, swapId: number | null): RecommendSuccess {
-  const movie = swapId === null ? undefined : result.rejects?.find((r) => r.id === swapId)?.movie;
+function viewOf(
+  result: RecommendSuccess,
+  swapId: number | null,
+): RecommendSuccess {
+  const movie =
+    swapId === null
+      ? undefined
+      : result.rejects?.find((r) => r.id === swapId)?.movie;
   if (!movie) return result;
-  return { ...result, movie, meta: { ...result.meta, on_my_ott: movie.providers.some((p) => p.is_my_ott) } };
+  return {
+    ...result,
+    movie,
+    meta: {
+      ...result.meta,
+      on_my_ott: movie.providers.some((p) => p.is_my_ott),
+    },
+  };
 }
 
 // 다시 시도해도 소용없는 오류(오늘은 쉬어요, 입력 문제)에는 "다시 시도" 버튼을 보여 주지 않는다
-const RETRYABLE: ClientError[] = ["timeout", "ai_invalid", "no_provider", "network"];
+const RETRYABLE: ClientError[] = [
+  "timeout",
+  "ai_invalid",
+  "no_provider",
+  "network",
+];
 
-const chipBase = "home-press flex min-h-11 shrink-0 cursor-pointer items-center rounded-full border px-3.5 text-sm";
-const chipOff = "border-white/15 bg-surface/70 text-ink hover:border-amber/50 hover:text-amber-soft";
-const chipOn = "border-amber bg-amber/10 text-amber-soft"; // 강조된 칩: AI가 짐작한 방향, 방금 고른 방향
+const chipBase =
+  "home-press flex min-h-11 shrink-0 cursor-pointer items-center rounded-full border px-3.5 text-sm";
+const chipOff =
+  "border-white/15 bg-surface/70 text-ink hover:border-amber/50 hover:text-amber-soft";
 const chip = `${chipBase} ${chipOff}`;
+// 12/10 Figma "수정 / B1 한 줄 입력"(멘토 의견 반영): 예시 칩은 테두리 없는 불투명한 면, 모서리 12, 높이 44.
+// 아래 입력창이 알약 모양이라 칩은 다른 모양으로 구분한다
+const exampleChip =
+  "home-press flex h-11 shrink-0 cursor-pointer items-center rounded-xl bg-surface px-4 text-sm text-ink-muted transition-colors duration-200 hover:text-ink";
+// 12/10 Figma "수정 / 2 방향 고르기": 왼쪽 정렬 목록 줄, 높이 52, 모서리 14, 흰 글자. 강조(AI가 짐작한 방향, 방금 고른 방향)는 면을 그대로 두고 앰버 선 1.5만
+const dirRow =
+  "home-press relative flex h-13 w-full cursor-pointer items-center gap-2 rounded-[14px] border-[1.5px] bg-surface px-4 text-left text-sm text-ink";
 const delay = (s: number) => ({ "--rise-delay": `${s}s` }) as CSSProperties;
 
 // ── 뒤로 가기 (QA 중-6) ──
 // 주소는 그대로 두고 브라우저 방문 기록에 단계만 쌓는다. 그래야 뒤로 가기가 사이트 밖이 아니라 앞 단계로 간다.
 // 깊이 0 = 입력 화면, 1 = 문장을 보낸 뒤(읽는 중·방향 고르기·상담 안내·오류), 2 = 추천 결과
 // 사용자가 쓴 문장은 방문 기록에 넣지 않는다. 깊이 숫자만 넣는다.
-const historyDepth = () => (typeof window === "undefined" ? 0 : Number((window.history.state as { feelm?: number } | null)?.feelm ?? 0));
+const historyDepth = () =>
+  typeof window === "undefined"
+    ? 0
+    : Number((window.history.state as { feelm?: number } | null)?.feelm ?? 0);
 // 앞 단계에서 더 깊은 단계로 처음 넘어갈 때만 한 칸 쌓는다. 같은 깊이 안에서 화면이 바뀔 때(다시 추천받기 등)는 쌓지 않는다
 const deepenHistory = (depth: number) => {
   if (historyDepth() < depth) window.history.pushState({ feelm: depth }, "");
@@ -117,7 +268,9 @@ function Underlined({ text, words }: { text: string; words: string[] }) {
   return (
     <>
       {text.slice(0, hit.at)}
-      <span className="text-ink underline decoration-amber decoration-2 underline-offset-4">{text.slice(hit.at, hit.at + hit.w.length)}</span>
+      <span className="text-ink underline decoration-amber decoration-2 underline-offset-4">
+        {text.slice(hit.at, hit.at + hit.w.length)}
+      </span>
       {text.slice(hit.at + hit.w.length)}
     </>
   );
@@ -127,6 +280,7 @@ function Underlined({ text, words }: { text: string; words: string[] }) {
 export default function HomeShell() {
   const [phase, setPhase] = useState<Phase>("input");
   const [draft, setDraft] = useState("");
+  const [journal, setJournal] = useState(false); // 기록 종이 (12/21)
   const [said, setSaid] = useState(""); // 방금 보낸 문장 (읽는 중 화면에 다시 보여 준다)
   const [inputFocused, setInputFocused] = useState(false); // 입력창에 들어가 있는 동안에는 예시 문장을 멈춘다
   const [slow, setSlow] = useState(false);
@@ -140,7 +294,10 @@ export default function HomeShell() {
   const [swapId, setSwapId] = useState<number | null>(null);
   const [leaving, setLeaving] = useState(false);
   // 내 OTT는 브라우저에 기억한다. null = 아직 고른 적 없음, 빈 배열 = "상관없어요"
-  const [myOtt, setMyOtt, ottReady] = useStored<OttId[] | null>(MY_OTT_KEY, null);
+  const [myOtt, setMyOtt, ottReady] = useStored<OttId[] | null>(
+    MY_OTT_KEY,
+    null,
+  );
   // 최근 추천받은 영화 (lib/client/seen.ts). 추천 요청에 실어 보내면 서버가 그 영화들을 빼고 고른다.
   // 저장된 값은 깨졌을 수 있어 한 번 걸러서 쓴다. 읽지 못하면 빈 목록이고, 추천은 그대로 된다.
   // 질문 하나짜리 첫 화면: 저장된 값을 읽은 직후 한 번만 정한다. 고른 적이 없으면(null) 첫 화면보다 먼저 보여 준다.
@@ -154,7 +311,12 @@ export default function HomeShell() {
   // 문장을 한 번 보낸 뒤에는 첫 화면으로 돌아와도 평소처럼 나온다
   const [entering, setEntering] = useState(false);
   // 첫 화면의 덩이(제목 0 · 안내 1 · 칩 2 · 아래 묶음 3)가 떠오르는 박자. normal = 평소의 지연(초)
-  const riseAt = (i: number, normal?: number) => (entering ? softRise(0.1 + i * 0.24) : normal === undefined ? undefined : delay(normal));
+  const riseAt = (i: number, normal?: number) =>
+    entering
+      ? softRise(0.1 + i * 0.24)
+      : normal === undefined
+        ? undefined
+        : delay(normal);
   const [storedSeen, saveSeen] = useStored<unknown>(SEEN_KEY, null);
   // 요청을 만드는 recommend는 useCallback이라 상태로 읽으면 옛 목록을 붙잡을 수 있다.
   // 그래서 ref에 두고, 저장할 때 바로 같이 바꾼다. 결과가 뜬 직후 "다른 영화 추천"을 눌러도 방금 본 영화가 빠진다
@@ -176,7 +338,10 @@ export default function HomeShell() {
     liked.current = cleanSeen(storedLiked, MAX_LIKED);
   }, [storedLiked]);
   // 본 뒤 만족도 카드 (lib/client/watched.ts). '보러 가기'를 누른 영화와 이미 물어본 영화를 기억한다
-  const [storedWatched, saveWatched, watchedReady] = useStored<unknown>(WATCHED_KEY, null);
+  const [storedWatched, saveWatched, watchedReady] = useStored<unknown>(
+    WATCHED_KEY,
+    null,
+  );
   // 오늘 추천받은 영화 (lib/client/today.ts). 하루 한도를 다 쓰면 "오늘은 여기까지예요" 아래에 다시 보여 준다
   const [storedToday, saveToday] = useStored<unknown>(TODAY_KEY, null);
   const [storedAsked, saveAsked] = useStored<unknown>(REVIEW_ASKED_KEY, null);
@@ -186,7 +351,11 @@ export default function HomeShell() {
   useEffect(() => {
     if (!watchedReady || reviewChecked.current) return;
     reviewChecked.current = true;
-    const due = dueReview(cleanWatched(storedWatched), cleanAsked(storedAsked), Date.now());
+    const due = dueReview(
+      cleanWatched(storedWatched),
+      cleanAsked(storedAsked),
+      Date.now(),
+    );
     // eslint-disable-next-line react-hooks/set-state-in-effect -- 브라우저 저장소와 지금 시각은 브라우저에서만 알 수 있다
     if (due) setReview(due);
   }, [watchedReady, storedWatched, storedAsked]);
@@ -195,18 +364,41 @@ export default function HomeShell() {
     setReview(null);
   }, [review, storedAsked, saveAsked]);
   const reviewShown = useCallback(() => {
-    if (review) track("review_prompt_shown", { movie_id: review.id, ...reviewContext(review) });
+    if (review)
+      track("review_prompt_shown", {
+        movie_id: review.id,
+        ...reviewContext(review),
+      });
   }, [review]);
   const answerReview = (mood: AfterMood) => {
     if (!review) return;
-    track("review_submit", { after_mood: mood, movie_id: review.id, ...reviewContext(review) });
+    track("review_submit", {
+      after_mood: mood,
+      movie_id: review.id,
+      ...reviewContext(review),
+    });
     // 별로였다면 싫어요와 같이 다음 추천부터 뺀다. 좋아졌다면 다음 추천에서 결이 비슷한 영화를 조금 앞세운다.
     // 그저 그랬어요·아직 안 봤어요는 추천에 쓰지 않는다(GA 기록만)
+    // 봤다고 답한 영화는 기록 책장의 서랍에 포스터로 꽂힌다(아직 안 봤어요는 넣지 않는다)
+    if (mood !== "not_yet")
+      addToDrawer({
+        id: review.id,
+        title: review.title,
+        poster: review.poster,
+      });
     if (mood === "bad") {
-      disliked.current = addSeen(disliked.current, { id: review.id, title: review.title }, MAX_DISLIKED);
+      disliked.current = addSeen(
+        disliked.current,
+        { id: review.id, title: review.title },
+        MAX_DISLIKED,
+      );
       saveDisliked(disliked.current);
     } else if (mood === "good") {
-      liked.current = addSeen(liked.current, { id: review.id, title: review.title }, MAX_LIKED);
+      liked.current = addSeen(
+        liked.current,
+        { id: review.id, title: review.title },
+        MAX_LIKED,
+      );
       saveLiked(liked.current);
     }
     closeReview();
@@ -214,11 +406,20 @@ export default function HomeShell() {
   // 한줄평 남기기 (docs/designs/comments-v1.md). GA에는 결과만 보내고 글 내용은 보내지 않는다
   const commentReview = async (mood: CommentMood, body: string) => {
     const r = await sendComment({ movie_id: review!.id, mood, body });
-    track("review_comment_submit", { movie_id: review!.id, after_mood: mood, result: r.ok ? r.status : "rejected", ...reviewContext(review!) });
+    track("review_comment_submit", {
+      movie_id: review!.id,
+      after_mood: mood,
+      result: r.ok ? r.status : "rejected",
+      ...reviewContext(review!),
+    });
     return r;
   };
   // 한줄평 신고. 누르는 즉시 그 줄은 화면에서 숨긴다(Result). 응답은 기다리지 않는다
-  const reportComment = (commentId: number, movieId: number, reason: ReportReason) => {
+  const reportComment = (
+    commentId: number,
+    movieId: number,
+    reason: ReportReason,
+  ) => {
     sendReport({ comment_id: commentId, reason });
     track("comment_report", { movie_id: movieId, reason });
   };
@@ -272,17 +473,26 @@ export default function HomeShell() {
   // ① 감정 읽기. 문장을 보내면 서버가 감정·짐작한 방향·감정 단어를 돌려준다. 위기 확인도 여기서 한다
   const readEmotion = useCallback(
     // afterCrisis: 위기 안내에서 "영화 추천 계속 볼게요"를 눌러 같은 문장을 이어서 보내는 경우
-    async (sent: Sent, opts?: { skipCrisisCheck?: boolean; afterCrisis?: boolean }) => {
+    async (
+      sent: Sent,
+      opts?: { skipCrisisCheck?: boolean; afterCrisis?: boolean },
+    ) => {
       if (inFlight.current) return; // 응답을 기다리는 중의 중복 요청(연타, Enter 두 번)은 무시
       inFlight.current = true;
       const id = ++seq.current;
       lastSent.current = sent;
-      lastStep.current = { kind: "emotion", skipCrisisCheck: opts?.skipCrisisCheck };
+      lastStep.current = {
+        kind: "emotion",
+        skipCrisisCheck: opts?.skipCrisisCheck,
+      };
       // 감정 읽기부터 다시 한다 = 새 문장이다. 같은 문장을 다시 보내는 경우(다시 시도·위기 안내 뒤)에는 아직 받은 추천이 없어 이미 비어 있다
       shown.current = [];
       // 사용자가 쓴 문장은 GA로 보내지 않는다. 입력 방식만 보낸다.
       // 위기 안내 뒤에 이어서 보낼 때는 다시 보내지 않는다: 문장 하나에 요청은 한 번만 센다 (서영 확인, 2026-11-26)
-      if (!opts?.afterCrisis) track("recommend_request", { input_type: sent.chipId ? "chip" : "text" });
+      if (!opts?.afterCrisis)
+        track("recommend_request", {
+          input_type: sent.chipId ? "chip" : "text",
+        });
       deepenHistory(1); // 여기서부터 뒤로 가기를 누르면 입력 화면으로 돌아온다
       swap(() => {
         setSaid(sent.text);
@@ -301,7 +511,11 @@ export default function HomeShell() {
       }, SLOW_AFTER_MS);
 
       try {
-        const res = await requestEmotion({ text: sent.text, chip_id: sent.chipId, skip_crisis_check: opts?.skipCrisisCheck });
+        const res = await requestEmotion({
+          text: sent.text,
+          chip_id: sent.chipId,
+          skip_crisis_check: opts?.skipCrisisCheck,
+        });
         const waitMs = Math.round(performance.now() - startedAt);
         if (id !== seq.current) return; // 그사이 처음으로 돌아갔거나 다른 요청으로 넘어갔다
 
@@ -323,16 +537,33 @@ export default function HomeShell() {
         // 예전에는 감정 여덟 개 중 하나를 먼저 고르게 했다. "가볍게 볼 거예요"처럼 감정 없이 쓴 사람에게는 엉뚱한 질문이었다
         if (res.emotion === null) {
           // 감정은 없어도 문장에 바람이 있으면("가볍게 볼 거예요") 그 칩을 미리 강조하고, "그냥 골라 주세요"도 그쪽으로 간다(12/12)
-          track("direction_shown", { emotion: UNKNOWN_EMOTION_OF.rest!, has_guess: res.direction_guess !== null, emotion_read: false });
+          track("direction_shown", {
+            emotion: UNKNOWN_EMOTION_OF.rest!,
+            has_guess: res.direction_guess !== null,
+            emotion_read: false,
+          });
           swap(() => {
-            setRead({ emotion: UNKNOWN_EMOTION_OF.rest!, guess: res.direction_guess, keywords: [], unknown: true });
+            setRead({
+              emotion: UNKNOWN_EMOTION_OF.rest!,
+              guess: res.direction_guess,
+              keywords: [],
+              unknown: true,
+            });
             setPhase("direction");
           });
           return;
         }
-        const next: Read = { emotion: res.emotion, guess: res.direction_guess, keywords: res.keywords };
+        const next: Read = {
+          emotion: res.emotion,
+          guess: res.direction_guess,
+          keywords: res.keywords,
+        };
         // emotion_read: AI가 감정을 읽었으면 true, 못 읽어서 사용자가 직접 골랐으면 false (서영 확인, 2026-11-26)
-        track("direction_shown", { emotion: next.emotion, has_guess: next.guess !== null, emotion_read: true });
+        track("direction_shown", {
+          emotion: next.emotion,
+          has_guess: next.guess !== null,
+          emotion_read: true,
+        });
         swap(() => {
           setRead(next);
           setPhase("direction");
@@ -350,13 +581,21 @@ export default function HomeShell() {
   // quiet: 방향 화면에서 고른 직후면 화면을 그대로 두고 기다린다(고른 칩만 강조). 다시 추천받기·다시 시도면 "찾는 중" 화면으로 간다
   // again: "다른 영화 추천"으로 보낸 요청인지. 아래 no_provider를 "다 보여 줬다"로 읽을지 정할 때 쓴다
   const recommend = useCallback(
-    async (choice: Choice, opts: { quiet: boolean; emotionWaitMs: number; again?: boolean }) => {
+    async (
+      choice: Choice,
+      opts: { quiet: boolean; emotionWaitMs: number; again?: boolean },
+    ) => {
       if (inFlight.current || !lastSent.current) return;
       inFlight.current = true;
       const id = ++seq.current;
       const sent = lastSent.current;
       lastChoice.current = choice;
-      lastStep.current = { kind: "recommend", choice, emotionWaitMs: opts.emotionWaitMs, again: opts.again };
+      lastStep.current = {
+        kind: "recommend",
+        choice,
+        emotionWaitMs: opts.emotionWaitMs,
+        again: opts.again,
+      };
       setSlow(false);
       if (opts.quiet) setPending(choice.direction);
       else
@@ -399,7 +638,12 @@ export default function HomeShell() {
         // - no_more: 서버의 정식 신호(types/api.ts). shown을 보낸 요청에만 온다. shown이 있다는 것은 이 문장으로 본 결과가 있다는 뜻이다
         // - 다른 영화 추천에 온 no_provider: 서버가 no_more를 보내기 전까지 쓰던 임시 신호. 서버 구현이 머지되면 지운다
         // GA에는 받은 값 그대로 recommend_error로 남긴다: 요청 하나에 성공 또는 오류 하나가 짝이 되게
-        if (!res.ok && shown.current.length > 0 && (res.error === "no_more" || (opts.again && res.error === "no_provider"))) {
+        if (
+          !res.ok &&
+          shown.current.length > 0 &&
+          (res.error === "no_more" ||
+            (opts.again && res.error === "no_provider"))
+        ) {
           track("recommend_error", { error_type: res.error });
           swap(() => {
             setPending(null);
@@ -408,7 +652,8 @@ export default function HomeShell() {
           return;
         }
         // 약속대로면 shown 없이 보낸 요청에는 no_more가 오지 않는다. 그래도 오면 돌아갈 결과가 없으니 "고를 영화가 없음" 오류로 보여 준다
-        if (!res.ok) return fail(res.error === "no_more" ? "no_provider" : res.error);
+        if (!res.ok)
+          return fail(res.error === "no_more" ? "no_provider" : res.error);
 
         if (!opts.quiet && waitMs < MIN_FINDING_MS) {
           await wait(MIN_FINDING_MS - waitMs);
@@ -450,11 +695,19 @@ export default function HomeShell() {
     // 결과가 실제로 화면에 뜨는 순간에 회차를 올리고 기록한다. 실패하면 여기까지 오지 않으므로 값이 그대로 남는다 (측정 계획서 4-1)
     recIndex.current = nextRecIndex(); // 새로고침해도 이어지게 탭 저장소에 기억한다 (lib/client/recIndex.ts)
     // 본 영화로 기억하는 것도 같은 순간이다("보러 가기"를 누를 때가 아니다). 그래야 "다른 영화 추천"에서 방금 본 영화가 바로 빠진다
-    seen.current = addSeen(seen.current, { id: result.movie.id, title: result.movie.title });
+    seen.current = addSeen(seen.current, {
+      id: result.movie.id,
+      title: result.movie.title,
+    });
     saveSeen(seen.current);
     saveToday(addToday(storedToday, result.movie));
+    // 기록: 오늘 장에 기분 한 줄만 적는다. 영화는 "보러 가기"를 눌렀을 때 찍는다(goWatch). 이 기기에만 남는다 (lib/client/journal.ts)
+    if (lastSent.current) writeMood(lastSent.current.text);
     // 화면에 지나간 영화로도 모아 둔다: 추천 1편을 맨 앞에, 그 뒤에 고민했던 후보. 모양 확인·중복 제거·최대 편수는 seen과 같은 함수가 한다
-    shown.current = cleanSeen([result.movie, ...(result.rejects ?? NO_REJECTS), ...shown.current], MAX_SHOWN);
+    shown.current = cleanSeen(
+      [result.movie, ...(result.rejects ?? NO_REJECTS), ...shown.current],
+      MAX_SHOWN,
+    );
     track("result_view", {
       recommendation_id: result.recommendation_id,
       emotion: result.emotion,
@@ -469,9 +722,16 @@ export default function HomeShell() {
       scroller.current?.scrollTo(0, 0);
     };
     type Transition = { ready?: Promise<unknown>; finished?: Promise<unknown> };
-    const doc = document as Document & { startViewTransition?: (update: () => void) => Transition };
+    const doc = document as Document & {
+      startViewTransition?: (update: () => void) => Transition;
+    };
     // 탭이 뒤에 가려져 있으면(다른 탭을 보는 중) 브라우저가 전환을 거부하므로, 움직임 없이 바로 바꾼다
-    if (!doc.startViewTransition || document.hidden || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return show();
+    if (
+      !doc.startViewTransition ||
+      document.hidden ||
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    )
+      return show();
     const transition = doc.startViewTransition(() => flushSync(show));
     // 전환이 도중에 취소돼도(탭을 가림, 다른 전환이 끼어듦) 화면은 이미 바뀌어 있다. 취소 알림만 조용히 넘긴다
     transition.ready?.catch(() => {});
@@ -539,7 +799,15 @@ export default function HomeShell() {
         setSlow(false);
         setError(null);
         // 질문 화면에서 앞으로 가기를 눌렀다 돌아온 경우에는 질문 화면에 그대로 둔다
-        setPhase((now) => (depth === 0 ? (now === "welcome" ? "welcome" : "input") : depth === 1 ? "direction" : "result"));
+        setPhase((now) =>
+          depth === 0
+            ? now === "welcome"
+              ? "welcome"
+              : "input"
+            : depth === 1
+              ? "direction"
+              : "result",
+        );
       });
     };
     window.addEventListener("popstate", onPop);
@@ -551,18 +819,30 @@ export default function HomeShell() {
     const step = lastStep.current;
     if (!step || !lastSent.current) return;
     if (step.kind === "emotion") {
-      void readEmotion(lastSent.current, { skipCrisisCheck: step.skipCrisisCheck }); // recommend_request는 readEmotion이 보낸다
+      void readEmotion(lastSent.current, {
+        skipCrisisCheck: step.skipCrisisCheck,
+      }); // recommend_request는 readEmotion이 보낸다
       return;
     }
     if (inFlight.current) return;
     // 추천만 다시 시도할 때도 요청 한 번으로 센다. 시도마다 recommend_request 하나에 recommend_success 또는 recommend_error 하나가 짝이 되게
-    track("recommend_request", { input_type: lastSent.current.chipId ? "chip" : "text" });
-    void recommend(step.choice, { quiet: false, emotionWaitMs: step.emotionWaitMs, again: step.again });
+    track("recommend_request", {
+      input_type: lastSent.current.chipId ? "chip" : "text",
+    });
+    void recommend(step.choice, {
+      quiet: false,
+      emotionWaitMs: step.emotionWaitMs,
+      again: step.again,
+    });
   };
 
   // 위기 안내의 "영화 추천 계속 볼게요": 같은 문장으로 위기 확인만 건너뛰고 감정 읽기부터 다시 한다
   const continueAfterCrisis = () => {
-    if (lastSent.current) void readEmotion(lastSent.current, { skipCrisisCheck: true, afterCrisis: true });
+    if (lastSent.current)
+      void readEmotion(lastSent.current, {
+        skipCrisisCheck: true,
+        afterCrisis: true,
+      });
   };
 
   // 다시 추천받기: 같은 감정·같은 방향으로 추천만 다시 받는다. 방향은 다시 묻지 않는다 (설계 문서 화면 3)
@@ -581,8 +861,14 @@ export default function HomeShell() {
     if (!lastChoice.current || !lastSent.current || inFlight.current) return;
     // 추천을 한 번 더 요청하는 것이므로 recommend_request도 보낸다. 빠지면 recommend_success가 요청보다 많아져
     // 추천 성공률(recommend_success ÷ recommend_request)이 100%를 넘는다
-    track("recommend_request", { input_type: lastSent.current.chipId ? "chip" : "text" });
-    void recommend(lastChoice.current, { quiet: false, emotionWaitMs: 0, again: true });
+    track("recommend_request", {
+      input_type: lastSent.current.chipId ? "chip" : "text",
+    });
+    void recommend(lastChoice.current, {
+      quiet: false,
+      emotionWaitMs: 0,
+      again: true,
+    });
   };
 
   // "다 보여 드렸어요" 안내의 "방금 영화 다시 보기": 직전 결과 화면으로 돌아간다.
@@ -598,7 +884,9 @@ export default function HomeShell() {
     if (!read || pending) return;
     // matched_guess: AI가 강조해 둔 칩을 사용자가 직접 골랐는지. "그냥 골라 주세요"는 고른 것으로 치지 않는다
     // has_guess도 같이 보낸다: 짐작 적중률(matched_guess ÷ AI 짐작이 있었던 선택)을 이 이벤트 하나로 셀 수 있게 (서영 확인, 2026-11-26)
-    const emotion = read.unknown ? (UNKNOWN_EMOTION_OF[direction] ?? read.emotion) : read.emotion;
+    const emotion = read.unknown
+      ? (UNKNOWN_EMOTION_OF[direction] ?? read.emotion)
+      : read.emotion;
     track("direction_select", {
       emotion,
       direction,
@@ -607,7 +895,15 @@ export default function HomeShell() {
       matched_guess: !isSkip && read.guess === direction,
     });
     setSkipped(isSkip);
-    void recommend({ emotion, direction, ...(read.unknown ? { emotionRead: false as const } : {}), ...(isSkip ? { skipped: true as const } : {}) }, { quiet: true, emotionWaitMs: emotionWait.current });
+    void recommend(
+      {
+        emotion,
+        direction,
+        ...(read.unknown ? { emotionRead: false as const } : {}),
+        ...(isSkip ? { skipped: true as const } : {}),
+      },
+      { quiet: true, emotionWaitMs: emotionWait.current },
+    );
   };
 
   // "이 감정이 아니에요": 처음 화면으로 돌아가 다시 적게 한다
@@ -633,10 +929,17 @@ export default function HomeShell() {
     clicked.current.add(id);
     // 본 뒤 만족도 카드용으로 기억한다(3시간 뒤 다시 오면 묻는다)
     const m = viewOf(result, swapId).movie;
+    // 기록: 보기로 한 영화를 오늘 장에 찍는다(12/21 태오: 추천받은 순간이 아니라 보러 갈 때)
+    writeResult(lastSent.current?.text ?? "", m);
     saveWatched(
       addWatched(cleanWatched(storedWatched), {
-        id: m.id, title: m.title, poster: m.poster_path ?? null, at: Date.now(),
-        rec_id: result.recommendation_id, emotion: result.emotion, direction: result.direction,
+        id: m.id,
+        title: m.title,
+        poster: m.poster_path ?? null,
+        at: Date.now(),
+        rec_id: result.recommendation_id,
+        emotion: result.emotion,
+        direction: result.direction,
       }),
     );
   };
@@ -644,7 +947,13 @@ export default function HomeShell() {
   // 하루 한도 화면의 "오늘 만난 영화"에서 보러 가기 (GA ott_click, from: today)
   const goToday = (m: TodayMovie) => {
     if (!m.go) return;
-    track("ott_click", { movie_id: m.id, provider: m.go.id, is_my_ott: m.go.is_my_ott, link_type: m.go.link_type, from: "today" });
+    track("ott_click", {
+      movie_id: m.id,
+      provider: m.go.id,
+      is_my_ott: m.go.is_my_ott,
+      link_type: m.go.link_type,
+      from: "today",
+    });
   };
 
   // 좋아요·싫어요. GA로 보내고, 싫어요한 영화는 브라우저에 기억해 다음 추천 요청부터 뺀다(좋아요는 기억하지 않는다).
@@ -653,7 +962,11 @@ export default function HomeShell() {
     if (!result) return;
     const movie = viewOf(result, swapId).movie; // 후보로 바꿨으면 바꾼 영화
     if (kind === "dislike") {
-      disliked.current = addSeen(disliked.current, { id: movie.id, title: movie.title }, MAX_DISLIKED);
+      disliked.current = addSeen(
+        disliked.current,
+        { id: movie.id, title: movie.title },
+        MAX_DISLIKED,
+      );
       saveDisliked(disliked.current);
     }
     track(kind === "like" ? "feedback_like" : "feedback_dislike", {
@@ -681,7 +994,11 @@ export default function HomeShell() {
 
   // "다른 후보도 고민했어요"를 펼쳤을 때. 칸은 서버가 후보(rejects)를 보내 줄 때만 나온다
   const expandCandidates = () => {
-    if (result) track("candidates_expand", { rec_index: recIndex.current, emotion: result.emotion });
+    if (result)
+      track("candidates_expand", {
+        rec_index: recIndex.current,
+        emotion: result.emotion,
+      });
   };
 
   // "의견 남기기"를 눌렀을 때. 같이 보내는 값은 없다 (측정 계획서 4-6)
@@ -690,14 +1007,19 @@ export default function HomeShell() {
   const changeOtt = (next: OttId[]) => {
     // 사용자 속성을 먼저 바꿔서, 바로 뒤의 ott_select부터 새 값이 붙게 한다
     setMyOttProperty(next);
-    track("ott_select", { providers: ottValue(next), is_first: myOtt === null });
+    track("ott_select", {
+      providers: ottValue(next),
+      is_first: myOtt === null,
+    });
     setMyOtt(next);
   };
 
   // 질문 하나짜리 첫 화면에서 로고 칩을 눌렀을 때. 저장과 GA(ott_select)는 첫 화면의 내 OTT 줄과 똑같이 한다
   const toggleFirstOtt = (id: OttId) => {
     const picked = myOtt ?? [];
-    changeOtt(picked.includes(id) ? picked.filter((x) => x !== id) : [...picked, id]);
+    changeOtt(
+      picked.includes(id) ? picked.filter((x) => x !== id) : [...picked, id],
+    );
   };
   // "다 골랐어요" · "상관없어요": 첫 화면으로 넘어간다. 하나도 누르지 않고 넘어가면 "상관없어요"(빈 목록)로 기억한다
   const finishFirstAsk = () => {
@@ -710,9 +1032,19 @@ export default function HomeShell() {
 
   // 고르는 과정에서는 오브가 작아져 위로 물러나고, 카드가 무대를 차지한다. 후보가 없어 연출을 건너뛸 때는 그대로 둔다
   const big = phase !== "picking" || !result?.rejects?.length;
-  const thinking = phase === "reading" || phase === "finding" || phase === "picking" || pending !== null;
-  const orbState: OrbState = thinking ? "thinking" : phase === "direction" ? "speaking" : "idle";
+  const thinking =
+    phase === "reading" ||
+    phase === "finding" ||
+    phase === "picking" ||
+    pending !== null;
+  const orbState: OrbState = thinking
+    ? "thinking"
+    : phase === "direction"
+      ? "speaking"
+      : "idle";
   const orbTop = phase === "input" || phase === "welcome" ? 36 : 12;
+  const tabs =
+    journal || ((phase === "input" || phase === "result") && ottReady);
 
   return (
     // home-root(home.css): 화면 높이를 채우고, 웹에서 창이 높을 때 내용을 내리는 양과 첫 화면 간격을 정한다
@@ -721,35 +1053,70 @@ export default function HomeShell() {
       <header className="pointer-events-none absolute inset-x-0 top-0 z-20 flex h-[68px] items-center px-4 lg:px-6">
         {/* 로고는 심벌만 쓴다. 누르면 처음 화면으로 돌아간다.
             폰 배치(1024px 미만)에서는 쓰는 동안 로고를 두지 않는다. 로고는 온보딩에서만 보인다(12/21 태오 결정). 폰에서 처음으로 가는 길은 뒤로 가기와 결과 화면의 버튼이다 */}
-        <button type="button" onClick={reset} aria-label={copy.logoLabel} className={`home-press pointer-events-auto hidden size-11 lg:grid cursor-pointer place-items-center rounded-xl`}>
+        <button
+          type="button"
+          onClick={reset}
+          aria-label={copy.logoLabel}
+          className={`home-press pointer-events-auto hidden size-11 lg:grid cursor-pointer place-items-center rounded-xl`}
+        >
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/logo/feelm-symbol.svg" width={180} height={230} alt="" draggable={false} className="h-8 w-auto" />
+          <img
+            src="/logo/feelm-symbol.svg"
+            width={180}
+            height={230}
+            alt=""
+            draggable={false}
+            className="h-8 w-auto"
+          />
         </button>
       </header>
+      {journal && <Journal onClose={() => setJournal(false)} />}
+      {/* 아래 탭 바 (12/21 태오): 홈과 결과 화면, 기록 화면에서 보인다. 추천을 받는 중에는 숨긴다.
+          결과 화면에서 홈을 누르면 처음으로 돌아간다(폰에는 로고가 없어서 이것이 처음으로 가는 길이다) */}
+      {tabs && (
+        <TabBar
+          tab={journal ? "journal" : "home"}
+          onChange={(t) => {
+            if (t === "journal") return setJournal(true);
+            if (journal) return setJournal(false);
+            if (phase === "result") reset();
+          }}
+        />
+      )}
 
       {/* 헤더 높이만큼 위 여백을 두고 화면 맨 위부터 차지한다. 스크롤해 올라간 내용은 로고 아래에서 선으로 잘리지 않고 서서히 사라진다 */}
-      <main ref={scroller} className="no-scrollbar relative flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-clip pt-[68px] [mask-image:linear-gradient(to_bottom,transparent_0,transparent_16px,black_68px)]">
+      <main
+        ref={scroller}
+        className="no-scrollbar relative flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-clip pt-[68px] [mask-image:linear-gradient(to_bottom,transparent_0,transparent_16px,black_68px)]"
+      >
         {/* 웹: 창이 높으면 내용이 위에 몰리고 아래가 텅 비어서(11/30 태오 시안), 남는 높이의 절반 + 창 높이의 5%만큼 내용을 내린다.
             모든 단계가 같은 만큼 내려가므로 오브 자리는 단계가 바뀌어도 그대로다. 결과 화면은 내용이 길어서 덜 내린다.
             내리는 양은 home.css의 --home-shift · --result-shift에 있다. 창이 낮으면 0이고, 폰 배치에서는 이 칸이 없다 */}
         <div
           aria-hidden
           className="hidden shrink-0 transition-[height] duration-700 ease-(--home-ease-linger) motion-reduce:transition-none lg:block"
-          style={{ height: phase === "result" ? "var(--result-shift, 0px)" : "var(--home-shift, 0px)" }}
+          style={{
+            height:
+              phase === "result"
+                ? "var(--result-shift, 0px)"
+                : "var(--home-shift, 0px)",
+          }}
         />
         {/* 오브: 한 개를 계속 써서, 화면이 바뀌어도 끊기지 않고 이어진다. 결과에서는 말 걸기 옆의 작은 오브가 대신한다 (v1 시안) */}
         {phase !== "result" && (
-        <div
-          className="relative mx-auto w-40 shrink-0 transition-[height,margin] duration-700 ease-(--home-ease-linger) motion-reduce:transition-none"
-          style={{ height: big ? 132 : 48, marginTop: big ? orbTop : 0 }}
-        >
           <div
-            className="absolute left-1/2 top-1/2 transition-transform duration-700 ease-(--home-ease-linger) motion-reduce:transition-none"
-            style={{ transform: `translate(-50%, -50%) scale(${big ? 1 : 0.34})` }}
+            className="relative mx-auto w-40 shrink-0 transition-[height,margin] duration-700 ease-(--home-ease-linger) motion-reduce:transition-none"
+            style={{ height: big ? 132 : 48, marginTop: big ? orbTop : 0 }}
           >
-            <Orb size={112} state={orbState} />
+            <div
+              className="absolute left-1/2 top-1/2 transition-transform duration-700 ease-(--home-ease-linger) motion-reduce:transition-none"
+              style={{
+                transform: `translate(-50%, -50%) scale(${big ? 1 : 0.34})`,
+              }}
+            >
+              <Orb size={112} state={orbState} />
+            </div>
           </div>
-        </div>
         )}
 
         {/* 단계마다 바뀌는 내용. 화면이 바뀔 때 먼저 흐려졌다가 새 내용으로 돌아온다 */}
@@ -757,14 +1124,31 @@ export default function HomeShell() {
           // 저장된 내 OTT를 읽기 전(ottReady 전)에는 내용을 숨겨 둔다. 처음 온 사람에게 첫 화면이 잠깐 보였다가 질문 화면으로 바뀌는 깜빡임을 막는다.
           // 글자는 HTML에 그대로 있어서 검색엔진에는 읽힌다
           className={`mx-auto flex w-full max-w-[560px] shrink-0 grow flex-col transition-opacity ease-(--home-ease-exit) motion-reduce:transition-none ${phase === "result" ? "lg:max-w-[880px]" : ""} ${ottReady ? "" : "invisible"}`}
-          style={{ opacity: leaving ? 0 : 1, transitionDuration: `${LEAVE_MS}ms` }}
+          style={{
+            opacity: leaving ? 0 : 1,
+            transitionDuration: `${LEAVE_MS}ms`,
+          }}
         >
-          {phase === "welcome" && <FirstAsk picked={myOtt ?? []} onToggle={toggleFirstOtt} onDone={finishFirstAsk} />}
+          {phase === "welcome" && (
+            <FirstAsk
+              picked={myOtt ?? []}
+              onToggle={toggleFirstOtt}
+              onDone={finishFirstAsk}
+            />
+          )}
 
           {phase === "input" && (
             <>
-              <h1 className={`home-rise mt-4 whitespace-pre-line px-8 text-center font-serif text-xl leading-7`} style={riseAt(0)}>{copy.input.title}</h1>
-              <p className={`home-rise mx-auto mt-3 max-w-[300px] px-2 text-center text-sm leading-5 text-ink-muted`} style={riseAt(1, 0.06)}>
+              <h1
+                className={`home-rise mt-4 whitespace-pre-line px-8 text-center font-serif text-xl leading-7`}
+                style={riseAt(0)}
+              >
+                {copy.input.title}
+              </h1>
+              <p
+                className={`home-rise mx-auto mt-3 max-w-[300px] px-2 text-center text-sm leading-5 text-ink-muted`}
+                style={riseAt(1, 0.06)}
+              >
                 {copy.input.guide}
               </p>
 
@@ -773,35 +1157,62 @@ export default function HomeShell() {
                   전에는 묶음 폭(440px)으로 맞췄는데 글꼴·화면에 따라 4 + 1이나 2 + 2 + 1로 깨져서, 세 번째 칩 뒤에서 줄을 강제로 바꾼다.
                   안내 문장과의 사이는 높이가 넉넉하면 54px (11/27 저녁 시안 "입력 · 펼침 · 1440"). 값은 home.css의 --home-gap-*에 있다 */}
               {/* 줄 바꿈용 빈 칸이 줄 사이 간격을 두 배로 만들지 않게, 웹에서는 줄 간격을 gap 대신 칩의 위아래 여백(4px씩 = 8px)으로 준다 */}
-              <ul aria-label={copy.input.chipsLabel} className="mt-6 flex flex-wrap justify-center gap-2 px-4 lg:mx-auto lg:mt-(--home-gap-chips) lg:w-full lg:gap-y-0 lg:px-0">
+              <ul
+                aria-label={copy.input.chipsLabel}
+                className="mt-6 flex flex-wrap justify-center gap-2 px-4 lg:mx-auto lg:mt-(--home-gap-chips) lg:w-full lg:gap-y-0 lg:px-0"
+              >
                 {copy.chips.map((c, i) => (
                   <Fragment key={c.id}>
-                  {i === 3 && <li aria-hidden className="hidden h-0 basis-full lg:block" />}
-                  <li className="home-rise lg:my-1" style={riseAt(2, 0.12 + i * 0.04)}>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        track("chip_click", { chip_id: c.id });
-                        send(c.label, c.id);
-                      }}
-                      className={chip}
+                    {i === 3 && (
+                      <li
+                        aria-hidden
+                        className="hidden h-0 basis-full lg:block"
+                      />
+                    )}
+                    <li
+                      className="home-rise lg:my-1"
+                      style={riseAt(2, 0.12 + i * 0.04)}
                     >
-                      {c.label}
-                    </button>
-                  </li>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          track("chip_click", { chip_id: c.id });
+                          send(c.label, c.id);
+                        }}
+                        className={exampleChip}
+                      >
+                        {c.label}
+                      </button>
+                    </li>
                   </Fragment>
                 ))}
               </ul>
 
               {/* 본 뒤 만족도 카드: '보러 가기'를 누르고 3시간 넘게 지나 다시 왔을 때 한 번 (12/3 태오) */}
-              {review && <ReviewCard key={review.id} movie={review} onShown={reviewShown} onAnswer={answerReview} onComment={commentReview} onClose={closeReview} />}
+              {review && (
+                <ReviewCard
+                  key={review.id}
+                  movie={review}
+                  onShown={reviewShown}
+                  onAnswer={answerReview}
+                  onComment={commentReview}
+                  onClose={closeReview}
+                />
+              )}
 
               {/* 폰에서는 입력창이 화면 아래에 붙고, 넓은 화면에서는 칩 바로 아래에 온다 */}
               {/* 웹: 높이가 넉넉하면 칩 아래 36px에 내 OTT 줄, 그 아래 28px에 입력창이 온다 (11/27 저녁 시안). 낮은 화면은 16px · 8px, 폰은 그대로다 */}
               {/* 질문 화면에서 막 넘어왔을 때만 이 묶음도 맨 마지막 차례로 떠오른다. 평소에는 가만히 있는다 */}
-              <div className={`mt-auto flex flex-col gap-2 px-4 pb-5 pt-6 lg:mt-(--home-gap-ott) lg:pt-0 ${entering ? "home-rise" : ""}`} style={riseAt(3)}>
+              <div
+                className={`mt-auto flex flex-col gap-2 px-4 pb-5 pt-6 lg:mt-(--home-gap-ott) lg:pt-0 ${entering ? "home-rise" : ""}`}
+                style={riseAt(3)}
+              >
                 <div className="lg:mb-(--home-gap-input)">
-                  <OttPicker value={myOtt} ready={ottReady} onChange={changeOtt} />
+                  <OttPicker
+                    value={myOtt}
+                    ready={ottReady}
+                    onChange={changeOtt}
+                  />
                 </div>
                 <form
                   className="relative"
@@ -822,8 +1233,12 @@ export default function HomeShell() {
                         setDraft(e.target.value);
                       }}
                       maxLength={INPUT_MAX}
-                      aria-invalid={draft.length >= INPUT_MAX ? true : undefined}
-                      aria-describedby={draft.length >= INPUT_MAX ? "input-limit" : undefined}
+                      aria-invalid={
+                        draft.length >= INPUT_MAX ? true : undefined
+                      }
+                      aria-describedby={
+                        draft.length >= INPUT_MAX ? "input-limit" : undefined
+                      }
                       onFocus={() => setInputFocused(true)}
                       onBlur={() => setInputFocused(false)}
                       enterKeyHint="send"
@@ -832,7 +1247,13 @@ export default function HomeShell() {
                     />
                     {/* 예시 문장 (11/30 태오 시안): 아직 아무것도 안 썼을 때만 보인다. 일곱 문장이 돌아가며 굴러 바뀌고, 입력창에 들어가 있는 동안에는 멈춘다.
                         진짜 placeholder가 아니라 입력창 위에 얹은 글자다. 글자를 쓰면 placeholder처럼 바로 사라진다(칠 때마다 보는 곳이라 움직임을 넣지 않는다) */}
-                    {!draft && <RollingHint prefix={copy.input.hintPrefix} items={copy.input.hints} paused={inputFocused} />}
+                    {!draft && (
+                      <RollingHint
+                        prefix={copy.input.hintPrefix}
+                        items={copy.input.hints}
+                        paused={inputFocused}
+                      />
+                    )}
                   </label>
                   <button
                     type="submit"
@@ -847,15 +1268,25 @@ export default function HomeShell() {
                     자리를 미리 잡아 두지 않고 뜰 때만 한 줄이 생긴다. 글자를 칠 때마다 보이는 곳이라 움직임은 넣지 않는다 */}
                 {draft.length >= INPUT_COUNT_FROM && (
                   <div className="flex items-start justify-between gap-3 px-2">
-                    <p id="input-limit" role="alert" className="flex items-center gap-1.5 text-left text-sm text-danger">
+                    <p
+                      id="input-limit"
+                      role="alert"
+                      className="flex items-center gap-1.5 text-left text-sm text-danger"
+                    >
                       {draft.length >= INPUT_MAX && (
                         <>
-                          <CircleAlert size={14} aria-hidden className="shrink-0" />
+                          <CircleAlert
+                            size={14}
+                            aria-hidden
+                            className="shrink-0"
+                          />
                           {copy.input.tooLong}
                         </>
                       )}
                     </p>
-                    <p className={`shrink-0 text-xs tabular-nums ${draft.length >= INPUT_MAX ? "text-danger" : "text-ink-muted"}`}>
+                    <p
+                      className={`shrink-0 text-xs tabular-nums ${draft.length >= INPUT_MAX ? "text-danger" : "text-ink-muted"}`}
+                    >
                       {draft.length} / {INPUT_MAX}
                     </p>
                   </div>
@@ -864,22 +1295,41 @@ export default function HomeShell() {
                     화면 아래쪽이라 말풍선은 위로 뜨고, 아이콘이 줄 끝에 있어 오른쪽에 맞춘다 */}
                 <p className="mt-1 flex items-center justify-center gap-1.5 text-center text-[11px] leading-relaxed text-ink-muted">
                   {copy.input.privacyLine}
-                  <InfoTip text={copy.input.privacyTip} label={copy.input.privacyTipLabel} side="top" align="end" />
+                  <InfoTip
+                    text={copy.input.privacyTip}
+                    label={copy.input.privacyTipLabel}
+                    side="top"
+                    align="end"
+                  />
                 </p>
               </div>
             </>
           )}
 
-          {(phase === "reading" || phase === "finding" || phase === "direction") && (
+          {(phase === "reading" ||
+            phase === "finding" ||
+            phase === "direction") && (
             <div className="flex flex-1 flex-col px-4 pb-6">
               {/* 사용자가 한 말. 읽은 감정 단어에는 밑줄을 긋는다 */}
               <p className="mx-auto mt-4 max-w-[320px] text-center text-base leading-relaxed text-ink-muted">
-                “<Underlined text={said} words={phase === "direction" && read ? read.keywords : []} />”
+                “
+                <Underlined
+                  text={said}
+                  words={phase === "direction" && read ? read.keywords : []}
+                />
+                ”
               </p>
 
               {(phase === "reading" || phase === "finding") && (
-                <p role="status" className="mt-5 text-center font-serif text-lg leading-7">
-                  {slow ? copy.reading.slow : phase === "finding" ? copy.reading.finding : copy.reading.status}
+                <p
+                  role="status"
+                  className="mt-5 text-center font-serif text-lg leading-7"
+                >
+                  {slow
+                    ? copy.reading.slow
+                    : phase === "finding"
+                      ? copy.reading.finding
+                      : copy.reading.status}
                 </p>
               )}
 
@@ -895,7 +1345,10 @@ export default function HomeShell() {
                     ) : (
                       <>
                         <p className="font-serif text-xl leading-8">
-                          {copy.direction.lead} <span className="text-amber-soft">{copy.direction.feel[read.emotion]}</span>
+                          {copy.direction.lead}{" "}
+                          <span className="text-amber-soft">
+                            {copy.direction.feel[read.emotion]}
+                          </span>
                         </p>
                         <p id="dir-q" className="mt-1 text-sm text-ink-muted">
                           {copy.direction.question}
@@ -904,34 +1357,46 @@ export default function HomeShell() {
                     )}
                   </div>
 
-                  <ul aria-labelledby="dir-q" className="mt-6 flex flex-col items-stretch gap-2">
+                  <ul
+                    aria-labelledby="dir-q"
+                    className="mt-6 flex flex-col items-stretch gap-2"
+                  >
                     {directionsOf(read).map((dir, i) => {
                       // AI가 문장에서 짐작한 방향은 미리 강조해 둔다. 맞아도 한 번은 묻는다. 고른 뒤에는 고른 칩만 강조한다.
                       // 하-2(QA 11/27 "그냥 골라 주세요를 누르면 위 칩이 저절로 눌린 것처럼 보여요"):
                       // 건너뛰었을 때는 어떤 칩도 켜지 않는다. 서버에는 짐작한 방향을 보내지만, 사용자가 누른 건 칩이 아니기 때문이다
-                      const on = pending ? !skipped && pending === dir : read.guess === dir;
+                      const on = pending
+                        ? !skipped && pending === dir
+                        : read.guess === dir;
                       return (
-                        <li key={dir} className="home-rise" style={delay(0.08 + i * 0.06)}>
+                        <li
+                          key={dir}
+                          className="home-rise"
+                          style={delay(0.08 + i * 0.06)}
+                        >
                           {/* 왼쪽 표정은 방향의 종류를 한눈에 알려 준다 */}
                           <button
                             type="button"
                             disabled={pending !== null}
                             onClick={() => chooseDirection(dir, false)}
                             style={pending ? WAIT_SHIFT : undefined}
-                            className={`${chipBase} ${on ? chipOn : chipOff} relative w-full justify-center px-12 disabled:cursor-default ${pending && !on ? "scale-[0.98] opacity-40" : ""}`}
+                            className={`${dirRow} ${on ? "border-amber" : "border-transparent hover:border-white/15"} disabled:cursor-default ${pending && !on ? "scale-[0.98] opacity-40" : ""}`}
                           >
                             {/* 중-8 찾는 중: 고른 칩이 숨 쉬듯 빛나고, 오른쪽(표정 아이콘의 반대편)에서 점 세 개가 차례로 뛴다. 나머지 칩은 흐려지며 물러난다 */}
                             {pending && on && (
                               <>
                                 <span aria-hidden className="home-wait-glow" />
-                                <span aria-hidden className="home-dots absolute right-4 top-1/2 flex -translate-y-1/2 gap-1">
+                                <span
+                                  aria-hidden
+                                  className="home-dots absolute right-4 top-1/2 flex -translate-y-1/2 gap-1"
+                                >
                                   <span className="size-1.5 rounded-full bg-amber-soft" />
                                   <span className="size-1.5 rounded-full bg-amber-soft" />
                                   <span className="size-1.5 rounded-full bg-amber-soft" />
                                 </span>
                               </>
                             )}
-                            <FaceIcon kind={dir} className="absolute left-4 top-1/2 -translate-y-1/2" />
+                            <FaceIcon kind={dir} className="shrink-0" />
                             {labelOf(read, dir)}
                           </button>
                         </li>
@@ -940,17 +1405,25 @@ export default function HomeShell() {
                     {/* 칩을 골랐으면 이 줄은 사라지고, 이 줄을 눌렀으면 이 줄이 "누른 곳"으로 남는다: 글자가 켜지고 옆에서 점 세 개가 뛴다.
                         점은 글자 옆에 겹쳐 놓아서, 나타날 때 글자가 옆으로 밀리지 않는다 */}
                     {(!pending || skipped) && (
-                      <li className="home-rise" style={delay(0.08 + directionsOf(read).length * 0.06)}>
+                      <li
+                        className="home-rise"
+                        style={delay(0.08 + directionsOf(read).length * 0.06)}
+                      >
                         <button
                           type="button"
                           disabled={pending !== null}
-                          onClick={() => chooseDirection(read.guess ?? defaultOf(read), true)}
+                          onClick={() =>
+                            chooseDirection(read.guess ?? defaultOf(read), true)
+                          }
                           className={`flex min-h-11 w-full cursor-pointer items-center justify-center rounded-full text-sm transition-colors duration-200 disabled:cursor-default ${pending ? "text-amber-soft" : "text-ink-muted hover:text-ink"}`}
                         >
                           <span className="relative">
                             {copy.direction.skip}
                             {pending && (
-                              <span aria-hidden className="home-dots absolute left-full top-1/2 ml-2.5 flex -translate-y-1/2 gap-1">
+                              <span
+                                aria-hidden
+                                className="home-dots absolute left-full top-1/2 ml-2.5 flex -translate-y-1/2 gap-1"
+                              >
                                 <span className="size-1.5 rounded-full bg-amber-soft" />
                                 <span className="size-1.5 rounded-full bg-amber-soft" />
                                 <span className="size-1.5 rounded-full bg-amber-soft" />
@@ -965,11 +1438,19 @@ export default function HomeShell() {
                   {pending ? (
                     // 방향을 고른 뒤 추천을 기다리는 동안: 화면은 그대로 두고 칩 아래에 이 한 줄이 뜬다.
                     // 문구가 바뀌면 다시 떠올라서, 바뀐 걸 눈치챌 수 있다
-                    <p key={slow ? "slow" : "find"} role="status" className="home-rise mt-6 text-center font-serif text-lg leading-7">
+                    <p
+                      key={slow ? "slow" : "find"}
+                      role="status"
+                      className="home-rise mt-6 text-center font-serif text-lg leading-7"
+                    >
                       {slow ? copy.reading.slow : copy.reading.finding}
                     </p>
                   ) : (
-                    <button type="button" onClick={wrongEmotion} className="mx-auto mt-auto min-h-11 cursor-pointer px-3 text-xs text-ink-muted underline underline-offset-4 hover:text-ink lg:mt-6">
+                    <button
+                      type="button"
+                      onClick={wrongEmotion}
+                      className="mx-auto mt-auto min-h-11 cursor-pointer px-3 text-xs text-ink-muted underline underline-offset-4 hover:text-ink lg:mt-6"
+                    >
                       {copy.direction.notThis}
                     </button>
                   )}
@@ -980,15 +1461,27 @@ export default function HomeShell() {
 
           {phase === "crisis" && (
             <div className="flex flex-1 flex-col items-center px-6 pb-6 text-center">
-              <h1 className={`home-rise mt-6 font-serif text-xl leading-8`}>{copy.crisis.title}</h1>
-              <p className={`home-rise mx-auto mt-3 max-w-[300px] text-sm leading-relaxed text-ink-muted`} style={delay(0.08)}>
+              <h1 className={`home-rise mt-6 font-serif text-xl leading-8`}>
+                {copy.crisis.title}
+              </h1>
+              <p
+                className={`home-rise mx-auto mt-3 max-w-[300px] text-sm leading-relaxed text-ink-muted`}
+                style={delay(0.08)}
+              >
                 {copy.crisis.body}
               </p>
 
               {/* 109는 번호만 크게 안내한다. 폰·PC 모두 전화 걸기 버튼은 두지 않는다 (설계 문서 1.10.4, 11/27 PO 결정) */}
-              <div className={`home-rise mt-8 flex w-full flex-col items-center gap-1`} style={delay(0.16)}>
-                <p className="font-serif text-5xl font-semibold leading-none text-amber-soft">109</p>
-                <p className="mt-2 text-sm text-ink-muted">{copy.crisis.pcHint}</p>
+              <div
+                className={`home-rise mt-8 flex w-full flex-col items-center gap-1`}
+                style={delay(0.16)}
+              >
+                <p className="font-serif text-5xl font-semibold leading-none text-amber-soft">
+                  109
+                </p>
+                <p className="mt-2 text-sm text-ink-muted">
+                  {copy.crisis.pcHint}
+                </p>
               </div>
 
               {/* 같은 문장으로 위기 확인만 건너뛰고 감정 읽기부터 다시 한다 */}
@@ -1003,18 +1496,42 @@ export default function HomeShell() {
           )}
 
           {phase === "error" && error && (
-            <div role="alert" className="flex flex-1 flex-col items-center px-6 pb-6 text-center">
-              <h1 className={`home-rise mt-6 whitespace-pre-line font-serif text-xl leading-8`}>{copy.error.messages[error]}</h1>
+            <div
+              role="alert"
+              className="flex flex-1 flex-col items-center px-6 pb-6 text-center"
+            >
+              <h1
+                className={`home-rise mt-6 whitespace-pre-line font-serif text-xl leading-8`}
+              >
+                {copy.error.messages[error]}
+              </h1>
               {/* 하루 한도를 다 썼을 때: 막다른 길 대신 오늘 만난 영화를 다시 보여 주고 바로 보러 가게 한다 (12/3 태오) */}
               {error === "daily_cap" && cleanToday(storedToday).length > 0 && (
-                <section aria-labelledby="today-label" className="home-rise mt-8 w-full text-left" style={delay(0.04)}>
-                  <h2 id="today-label" className="text-sm text-ink-muted">{copy.today.label}</h2>
+                <section
+                  aria-labelledby="today-label"
+                  className="home-rise mt-8 w-full text-left"
+                  style={delay(0.04)}
+                >
+                  <h2 id="today-label" className="text-sm text-ink-muted">
+                    {copy.today.label}
+                  </h2>
                   <ul className="mt-3 flex flex-col gap-2">
                     {cleanToday(storedToday).map((m) => (
-                      <li key={m.id} className="flex min-w-0 items-center gap-3 rounded-2xl bg-surface/70 p-2 pr-3">
+                      <li
+                        key={m.id}
+                        className="flex min-w-0 items-center gap-3 rounded-2xl bg-surface/70 p-2 pr-3"
+                      >
                         {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src={tmdbImage(m.poster, "w92")} alt="" width={40} height={60} className="h-15 w-10 shrink-0 rounded-md object-cover" />
-                        <span className="min-w-0 flex-1 truncate text-base text-ink">{m.title}</span>
+                        <img
+                          src={tmdbImage(m.poster, "w92")}
+                          alt=""
+                          width={40}
+                          height={60}
+                          className="h-15 w-10 shrink-0 rounded-md object-cover"
+                        />
+                        <span className="min-w-0 flex-1 truncate text-base text-ink">
+                          {m.title}
+                        </span>
                         {m.go && (
                           <a
                             href={m.go.url}
@@ -1032,7 +1549,10 @@ export default function HomeShell() {
                   </ul>
                 </section>
               )}
-              <div className={`home-rise mt-auto flex w-full flex-col gap-2 lg:mt-10`} style={delay(0.08)}>
+              <div
+                className={`home-rise mt-auto flex w-full flex-col gap-2 lg:mt-10`}
+                style={delay(0.08)}
+              >
                 {RETRYABLE.includes(error) && (
                   <button
                     type="button"
@@ -1043,7 +1563,11 @@ export default function HomeShell() {
                     {copy.error.retry}
                   </button>
                 )}
-                <button type="button" onClick={reset} className={`${chip} w-full justify-center`}>
+                <button
+                  type="button"
+                  onClick={reset}
+                  className={`${chip} w-full justify-center`}
+                >
                   {copy.error.back}
                 </button>
               </div>
@@ -1054,14 +1578,28 @@ export default function HomeShell() {
               오류가 아니라서 role은 status이고, "다시 시도"는 없다. 본 영화를 다시 꺼내지 않는다 */}
           {phase === "noMore" && result && (
             <div className="flex flex-1 flex-col items-center px-6 pb-6 text-center">
-              <h1 role="status" className="home-rise mt-6 whitespace-pre-line font-serif text-xl leading-8">
+              <h1
+                role="status"
+                className="home-rise mt-6 whitespace-pre-line font-serif text-xl leading-8"
+              >
                 {copy.noMore.message}
               </h1>
-              <div className="home-rise mt-auto flex w-full flex-col gap-2 lg:mt-10" style={delay(0.08)}>
-                <button type="button" onClick={reset} className="home-press flex min-h-14 w-full cursor-pointer items-center justify-center rounded-full bg-amber text-base font-semibold text-black hover:bg-amber-soft">
+              <div
+                className="home-rise mt-auto flex w-full flex-col gap-2 lg:mt-10"
+                style={delay(0.08)}
+              >
+                <button
+                  type="button"
+                  onClick={reset}
+                  className="home-press flex min-h-14 w-full cursor-pointer items-center justify-center rounded-full bg-amber text-base font-semibold text-black hover:bg-amber-soft"
+                >
                   {copy.noMore.fresh}
                 </button>
-                <button type="button" onClick={backToResult} className={`${chip} w-full justify-center`}>
+                <button
+                  type="button"
+                  onClick={backToResult}
+                  className={`${chip} w-full justify-center`}
+                >
                   {copy.noMore.back}
                 </button>
               </div>
@@ -1097,6 +1635,14 @@ export default function HomeShell() {
           )}
         </div>
       </main>
+      {/* 폰: 탭 바가 내용을 가리지 않게 그 높이만큼 비운다. 웹에서는 0이다 (tabbar.css) */}
+      {tabs && (
+        <div
+          aria-hidden
+          className="shrink-0"
+          style={{ height: "var(--tabbar-h)" }}
+        />
+      )}
     </div>
   );
 }

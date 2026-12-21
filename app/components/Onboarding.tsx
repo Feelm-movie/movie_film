@@ -123,12 +123,16 @@ export default function Onboarding({ onDone }: { onDone: () => void }) {
   };
 
   // 3장면: 부채를 손가락이나 마우스 쪽으로 기울인다
-  const tilt = (e: PointerEvent<HTMLDivElement>) => {
-    const r = e.currentTarget.getBoundingClientRect();
-    const px = (e.clientX - r.left) / r.width - 0.5;
-    const py = (e.clientY - r.top) / r.height - 0.5;
-    fanRef.current?.style.setProperty("--ry", `${px * 22}deg`);
-    fanRef.current?.style.setProperty("--rx", `${-py * 16}deg`);
+  // 장면 어디에서 움직여도 따라온다(카드 밖으로 나가도 끊기지 않게). 카드 한가운데서 멀어질수록 더 기울고, 끝에서 멈춘다
+  const tilt = (e: PointerEvent<HTMLElement>) => {
+    const stage = fanRef.current?.parentElement;
+    if (!stage) return;
+    const r = stage.getBoundingClientRect();
+    const lim = (v: number) => Math.max(-1, Math.min(1, v));
+    const px = lim((e.clientX - (r.left + r.width / 2)) / (r.width / 2));
+    const py = lim((e.clientY - (r.top + r.height / 2)) / r.height);
+    fanRef.current?.style.setProperty("--ry", `${px * 34}deg`);
+    fanRef.current?.style.setProperty("--rx", `${-py * 24}deg`);
   };
   const untilt = () => {
     fanRef.current?.style.setProperty("--ry", "0deg");
@@ -150,7 +154,14 @@ export default function Onboarding({ onDone }: { onDone: () => void }) {
       <header className="onb-top">
         {/* 온보딩에서는 폰에서도 로고를 보여 준다. 쓰기 시작하면 폰에서는 로고가 없다(12/21 태오 결정) */}
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/logo/feelm-symbol.svg" width={180} height={230} alt="Feelm" draggable={false} className="onb-logo" />
+        <img
+          src="/logo/feelm-symbol.svg"
+          width={180}
+          height={230}
+          alt="Feelm"
+          draggable={false}
+          className="onb-logo"
+        />
         <ol className="onb-steps" aria-label={o.stepsLabel}>
           {o.steps.map((s, i) => (
             <li
@@ -246,15 +257,15 @@ export default function Onboarding({ onDone }: { onDone: () => void }) {
         )}
 
         {scene === 3 && (
-          <section className="onb-s3">
+          <section
+            className="onb-s3"
+            onPointerMove={tilt}
+            onPointerLeave={untilt}
+          >
             <h2 className="onb-title onb-in" style={ms(80)}>
               {o.s3Title}
             </h2>
-            <div
-              className="onb-stage"
-              onPointerMove={tilt}
-              onPointerLeave={untilt}
-            >
+            <div className="onb-stage">
               <div
                 ref={fanRef}
                 className={`onb-fan ${dealt ? "onb-dealt" : ""} ${chosen ? "onb-chosen" : ""}`}

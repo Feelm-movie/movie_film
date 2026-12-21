@@ -29,10 +29,12 @@ export const copy = {
     ],
     submit: "보내기",
     tooLong: "조금 길어요. 300자 안으로 줄여 주세요.", // 300자를 다 채웠을 때 입력창 아래 (QA 하-1)
-    privacy: "입력한 문구는 AI(OpenAI·Google)로 보내지지만 학습에는 쓰이지 않고, 우리 서버에 저장하지 않아요.", // 추천 RAG가 문장을 Google 임베딩으로도 보내서 바꿈(11/30, 태오 승인)
+    privacy:
+      "입력한 문구는 AI(OpenAI·Google)로 보내지지만 학습에는 쓰이지 않고, 우리 서버에 저장하지 않아요.", // 추천 RAG가 문장을 Google 임베딩으로도 보내서 바꿈(11/30, 태오 승인)
     // 개인정보 안내를 한 줄 + ⓘ 말풍선으로 나눈 문구(11/30 태오). 화면에서 아래 세 개로 바꾸면 위 privacy는 지워도 된다
     privacyLine: "적어 주신 문장은 추천에만 쓰고, 우리 서버에는 남기지 않아요.", // 입력창 아래 한 줄
-    privacyTip: "문장은 영화를 고르기 위해 AI(OpenAI·Google)에 전달돼요. AI 학습에는 쓰이지 않고, 길어도 30일 안에 지워져요.", // ⓘ 말풍선 본문 ("30일"은 동훈님 확인 전)
+    privacyTip:
+      "문장은 영화를 고르기 위해 AI(OpenAI·Google)에 전달돼요. AI 학습에는 쓰이지 않고, 길어도 30일 안에 지워져요.", // ⓘ 말풍선 본문 ("30일"은 동훈님 확인 전)
     privacyTipLabel: "문장이 어떻게 쓰이는지", // ⓘ 버튼의 스크린 리더용 이름
   },
 
@@ -67,7 +69,12 @@ export const copy = {
       s1Chips: ["너무 지쳤어요", "기분 최고예요", "울고 싶어요"],
       s2Read: (mood: string) => `“${mood}” 마음을 읽었어요`,
       s2Title: "어떤 영화가 좋을까요?",
-      s2Chips: ["힘을 얻고 싶어요", "쉬고 싶어요", "웃고 싶어요", "푹 빠지고 싶어요"],
+      s2Chips: [
+        "힘을 얻고 싶어요",
+        "쉬고 싶어요",
+        "웃고 싶어요",
+        "푹 빠지고 싶어요",
+      ],
       s3Title: "내 OTT에 있는 영화 중\n딱 한 편만 골라 드려요",
       s3Pick: "오늘의 한 편",
       s3Tilt: "카드를 기울여 보세요",
@@ -94,7 +101,13 @@ export const copy = {
     title: "Feelm은 어떠셨나요?",
     desc: "더 좋은 영화 추천 경험을 만들 수 있도록 여러분의 솔직한 이야기를 들려주세요.",
     scaleLabel: "Feelm의 영화 추천은 만족스러우셨나요?",
-    scale: ["아쉬웠어요", "조금 아쉬웠어요", "보통이에요", "좋았어요", "너무 좋았어요"], // 이모지 5단계의 설명 (화면 읽기 프로그램용)
+    scale: [
+      "아쉬웠어요",
+      "조금 아쉬웠어요",
+      "보통이에요",
+      "좋았어요",
+      "너무 좋았어요",
+    ], // 이모지 5단계의 설명 (화면 읽기 프로그램용)
     low: "아쉬웠어요",
     high: "너무 좋았어요",
     placeholder: "좋았던 점이나 아쉬웠던 점을 자유롭게 남겨주세요.",
@@ -108,6 +121,79 @@ export const copy = {
     close: "닫기",
   },
   // 본 뒤 만족도 카드 (12/3 태오): '보러 가기'를 누르고 3시간 넘게 지나 다시 오면 첫 화면에 한 번 뜬다
+  // 기록 (12/21 태오, Platen 참고): 날짜마다 종이 한 장
+  journal: {
+    tabsLabel: "화면 이동",
+    tabHome: "홈",
+    tabJournal: "기록",
+    title: "기록",
+    mood: "오늘의 마음",
+    movie: "오늘의 한 편",
+    after: "나의 기록",
+    noAfter: "아직 적은 글이 없어요",
+    write: "기록 쓰기",
+    edit: "기록 고치기",
+    placeholder: "오늘을 한 줄로 남겨 보세요",
+    save: "종이에 찍기",
+    cancel: "그만 쓰기",
+    empty: "아직 기록이 없어요.\n오늘 기분을 한 줄 쓰면\n첫 장이 생겨요.",
+    privacy: "기록은 이 기기에만 남아요.",
+    // 기록 보관: 기기를 바꿀 때 파일로 옮긴다
+    exportFile: "기록 내보내기",
+    importFile: "기록 가져오기",
+    exported: "기록 파일을 저장했어요. 새 기기에서 가져오면 돼요.",
+    imported: (n: number) =>
+      n > 0 ? `${n}장을 가져왔어요.` : "이미 모두 있는 기록이에요.",
+    importFailed: "Feelm 기록 파일이 아니에요.",
+    prev: "이전 장",
+    next: "다음 장",
+    page: (i: number, n: number) => `${n}장 중 ${i}장`,
+    // 타자기 고르기 (처음 기록에 들어왔을 때)
+    introTitle: "오늘을 타자기로 남겨요",
+    introBody: "하루 한 장, 한 줄이면 돼요.\n기록은 이 기기에만 남아요.",
+    shelfTitle: "어떤 타자기로 쓸까요?",
+    shelfLabel: "타자기 고르기",
+    nextShelf: "다음 책장",
+    posters: "내가 본 영화",
+    seen: "봤어요",
+    // 관람평: 기록과 따로, 영화에 대한 한 줄만 적어 그 영화의 한줄평으로 올린다(12/21 태오). 기록은 가져오지 않는다
+    share: "관람평 따로 적어 보기",
+    shareTitle: "관람평 한 줄",
+    shareNotice:
+      "영화에 대한 관람평만 한 줄로 적어요. 지금 쓴 기록은 반영되지 않아요. 적은 한 줄은 이 영화를 추천받은 다른 사람에게 보여요.",
+    shareLabel: "관람평",
+    shareMood: "보고 나서 어땠나요",
+    shareSend: "올리기",
+    shareClose: "닫기",
+    shared: "관람평을 올렸어요",
+    seenOn: "본 영화",
+    postersClose: "포스터 넣기",
+    posterRemoveHint: "꾹 눌러 위로 밀면 서랍에서 빠져요",
+    posterRemoved: (title: string) => `${title} 포스터를 서랍에서 뺐어요`,
+    posterEmpty: "아직 남긴 기록이 없어요",
+    prevShelf: "이전 책장",
+    pick: "이 타자기로 쓰기",
+    tryIt: (name: string) => `${name} 돌려 보고 눌러 보기`,
+    change: "타자기 바꾸기",
+    soundOn: "타자 소리 켜기",
+    soundOff: "타자 소리 끄기",
+    emptySlot: "곧 들어올 자리",
+    // 타자기 이름(임시, 12/21): 태오가 정하면 바꾼다
+    typewriters: {
+      feelm_original: "Feelm 타자기",
+      type01_heavy_desktop: "클래식 탁상",
+      type02_streamlined: "유선형",
+      type03_compact_retro: "컴팩트",
+      type04_curved: "곡선형",
+      type05_antique: "앤티크",
+      type06_office_traveler: "트래블러",
+      type07_art_deco: "아르데코",
+      type08_luxury_compact: "럭스 컴팩트",
+      type09_retro_pop: "레트로 팝",
+      type10_workhorse: "워크호스",
+      type11_index_dial: "다이얼",
+    },
+  },
   review: {
     label: "지난번 추천 영화",
     question: "보고 나서 기분은 어땠어요?",
@@ -158,23 +244,69 @@ export const copy = {
     } satisfies Record<EmotionId, string>,
     question: "지금은 어떤 영화가 필요하세요?",
     // 감정을 못 읽었을 때 바로 보여 주는 방향 칩 넷 (태오 시안 11/30). 어느 감정에도 통하는 것으로, 감정별 칩과 같은 말을 쓴다
-    unknownLabels: { rest: "아무 생각 없이 쉬고 싶어요", laugh: "웃고 싶어요", thrill: "다른 데 푹 빠지고 싶어요", energy: "힘을 얻고 싶어요" },
+    unknownLabels: {
+      rest: "아무 생각 없이 쉬고 싶어요",
+      laugh: "웃고 싶어요",
+      thrill: "다른 데 푹 빠지고 싶어요",
+      energy: "힘을 얻고 싶어요",
+    },
     // 문장에서 읽은 바람이 그 감정의 칩 목록에 없을 때 맨 앞에 더하는 칩 문구 (설계 v2)
     anyLabels: {
-      cry: "실컷 울고 싶어요", comfort: "위로받고 싶어요", shift: "기분을 바꾸고 싶어요", stay: "이 기분 그대로 있고 싶어요",
-      rest: "아무 생각 없이 쉬고 싶어요", energy: "힘을 얻고 싶어요", laugh: "웃고 싶어요", thrill: "다른 데 푹 빠지고 싶어요",
-      vent: "속 시원해지고 싶어요", think: "여운을 느끼고 싶어요",
+      cry: "실컷 울고 싶어요",
+      comfort: "위로받고 싶어요",
+      shift: "기분을 바꾸고 싶어요",
+      stay: "이 기분 그대로 있고 싶어요",
+      rest: "아무 생각 없이 쉬고 싶어요",
+      energy: "힘을 얻고 싶어요",
+      laugh: "웃고 싶어요",
+      thrill: "다른 데 푹 빠지고 싶어요",
+      vent: "속 시원해지고 싶어요",
+      think: "여운을 느끼고 싶어요",
     } satisfies Record<DirectionId, string>,
     // 방향 칩 문구. 같은 방향 ID라도 감정에 따라 문구가 다를 수 있다 (예: comfort)
     labels: {
-      sad: { cry: "실컷 울고 싶어요", comfort: "위로받고 싶어요", shift: "기분을 바꾸고 싶어요", stay: "이 기분 그대로 있고 싶어요" },
-      tired: { rest: "아무 생각 없이 쉬고 싶어요", energy: "힘을 얻고 싶어요", laugh: "웃고 싶어요" },
-      anxious: { comfort: "마음을 가라앉히고 싶어요", thrill: "다른 데 푹 빠지고 싶어요", energy: "힘을 얻고 싶어요" },
-      angry: { vent: "속 시원해지고 싶어요", laugh: "웃고 싶어요", comfort: "마음을 가라앉히고 싶어요" },
-      lonely: { comfort: "위로받고 싶어요", cry: "실컷 울고 싶어요", laugh: "웃고 싶어요", stay: "이 기분 그대로 있고 싶어요" },
-      listless: { rest: "아무 생각 없이 쉬고 싶어요", energy: "힘을 얻고 싶어요", thrill: "다른 데 푹 빠지고 싶어요" },
-      excited: { stay: "이 기분 그대로 있고 싶어요", thrill: "더 두근거리고 싶어요", laugh: "웃고 싶어요" },
-      happy: { thrill: "신나게 즐기고 싶어요", laugh: "웃고 싶어요", think: "여운을 느끼고 싶어요" },
+      sad: {
+        cry: "실컷 울고 싶어요",
+        comfort: "위로받고 싶어요",
+        shift: "기분을 바꾸고 싶어요",
+        stay: "이 기분 그대로 있고 싶어요",
+      },
+      tired: {
+        rest: "아무 생각 없이 쉬고 싶어요",
+        energy: "힘을 얻고 싶어요",
+        laugh: "웃고 싶어요",
+      },
+      anxious: {
+        comfort: "마음을 가라앉히고 싶어요",
+        thrill: "다른 데 푹 빠지고 싶어요",
+        energy: "힘을 얻고 싶어요",
+      },
+      angry: {
+        vent: "속 시원해지고 싶어요",
+        laugh: "웃고 싶어요",
+        comfort: "마음을 가라앉히고 싶어요",
+      },
+      lonely: {
+        comfort: "위로받고 싶어요",
+        cry: "실컷 울고 싶어요",
+        laugh: "웃고 싶어요",
+        stay: "이 기분 그대로 있고 싶어요",
+      },
+      listless: {
+        rest: "아무 생각 없이 쉬고 싶어요",
+        energy: "힘을 얻고 싶어요",
+        thrill: "다른 데 푹 빠지고 싶어요",
+      },
+      excited: {
+        stay: "이 기분 그대로 있고 싶어요",
+        thrill: "더 두근거리고 싶어요",
+        laugh: "웃고 싶어요",
+      },
+      happy: {
+        thrill: "신나게 즐기고 싶어요",
+        laugh: "웃고 싶어요",
+        think: "여운을 느끼고 싶어요",
+      },
     } satisfies Record<EmotionId, Partial<Record<DirectionId, string>>>,
     skip: "그냥 골라 주세요",
     notThis: "이 감정이 아니에요",
@@ -202,18 +334,25 @@ export const copy = {
     audienceTitle: "먼저 본 사람들",
     audienceSource: "Feelm에서 이 영화를 보고 온 사람들이 남긴 글이에요",
     // 아직 한 줄도 없을 때. 칸을 숨기지 않고 채울 길을 알려 준다
-    audienceEmpty: "아직 남긴 사람이 없어요. 보고 나서 첫 한줄평을 남겨 주세요.",
+    audienceEmpty:
+      "아직 남긴 사람이 없어요. 보고 나서 첫 한줄평을 남겨 주세요.",
     // 표정 이름(화면 읽기 프로그램용). 만족도 카드의 choices와 같은 말
-    audienceMood: { bad: "별로였어요", okay: "그저 그랬어요", good: "좋아졌어요" },
+    audienceMood: {
+      bad: "별로였어요",
+      okay: "그저 그랬어요",
+      good: "좋아졌어요",
+    },
     // 제목 옆 전체 인원: "먼저 본 사람들 · 12명"
     audienceCount: (n: number) => `${n}명`,
     // 표정별 인원 줄을 화면 읽기 프로그램이 읽는 문장: "좋아졌어요 8명, 그저 그랬어요 3명, 별로였어요 1명"
-    audienceBreakdown: (parts: { label: string; n: number }[]) => parts.map((p) => `${p.label} ${p.n}명`).join(", "),
+    audienceBreakdown: (parts: { label: string; n: number }[]) =>
+      parts.map((p) => `${p.label} ${p.n}명`).join(", "),
     report: "신고",
     // 신고 창 (12/3 태오). 의견이 다른 글은 신고 대상이 아니라는 걸 먼저 알리고, 규칙 위반 4가지 중에서만 고르게 한다
     reportDialog: {
       title: "이 한줄평을 신고할까요?",
-      notice: "생각이 다른 글은 신고할 수 없어요. 아래에 해당할 때만 골라 주세요.",
+      notice:
+        "생각이 다른 글은 신고할 수 없어요. 아래에 해당할 때만 골라 주세요.",
       reasonsLabel: "신고 사유",
       reasons: {
         spoiler: "결말·반전을 말해요",
@@ -229,7 +368,11 @@ export const copy = {
     retry: "다른 영화 추천", // 같은 감정·방향으로 다시 추천받는다 (GA retry_click)
     // 오늘 남은 추천 횟수 (12/3 태오). 처음부터 보여 주면 "아껴 써야 하나" 싶어서, 3번 남았을 때부터만 "다른 영화 추천" 아래에 보여 준다.
     // 사이에 숫자가 들어간다: "오늘 추천은 3번 남았어요". 0번이면 last
-    remaining: { before: "오늘 추천은 ", after: "번 남았어요", last: "오늘 추천은 이번이 마지막이에요" },
+    remaining: {
+      before: "오늘 추천은 ",
+      after: "번 남았어요",
+      last: "오늘 추천은 이번이 마지막이에요",
+    },
     opinion: "서비스 의견 남기기", // 누르면 아래 opinion 팝업이 열린다
     considered: "다른 후보도 고민했어요",
     // 고민했던 후보를 결과의 영화로 바꿀 때 (태오 시안 11/30). 기본은 딱 1편이고, 더 끌리는 후보가 있는 사람만 한 번 더 눌러 바꾼다
@@ -247,16 +390,21 @@ export const copy = {
     },
     // 고른 OTT에 없어서 다른 OTT의 영화를 추천했을 때, "지금 볼 수 있는 곳" 위의 안내 한 줄 (태오님 확정 문구 2026-11-27, 태오님 허락을 받고 민주가 적음).
     // 사이에 OTT 이름이 들어간다: "고른 곳엔 없어서, 넷플릭스·티빙에서 볼 수 있는 영화로 찾았어요."
-    notOnMyOtt: { before: "고른 곳엔 없어서, ", after: "에서 볼 수 있는 영화로 찾았어요." },
+    notOnMyOtt: {
+      before: "고른 곳엔 없어서, ",
+      after: "에서 볼 수 있는 영화로 찾았어요.",
+    },
     watch: {
       label: "지금 볼 수 있는 곳",
       count: "곳",
+      goShort: "보러 가기", // 폰의 아래 고정 버튼: 로고 옆에 이것만 쓴다(화면 낭독기에는 "넷플릭스에서 보러 가기"로 읽힌다)
       go: "에서 보러 가기", // 앞에 OTT 이름이 붙는다: "넷플릭스에서 보러 가기"
       newTab: "새 창",
       source: "JustWatch 제공",
     },
     tmdb: "영화 정보와 포스터는 TMDB에서 가져와요.",
-    tmdbNotice: "This product uses the TMDB API but is not endorsed or certified by TMDB.",
+    tmdbNotice:
+      "This product uses the TMDB API but is not endorsed or certified by TMDB.",
   },
   error: {
     retry: "다시 시도",
