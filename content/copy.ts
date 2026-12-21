@@ -6,7 +6,7 @@ import type { ApiError, DirectionId, EmotionId, OttId } from "@/types/api";
 // ── 화면 문구 (태오) ─────────────────────────────────────────
 
 export const copy = {
-  logoLabel: "FEELM 처음으로",
+  logoLabel: "Feelm 처음으로",
 
   // 첫 화면(입력)
   input: {
@@ -91,9 +91,9 @@ export const copy = {
   },
   // 서비스 의견 남기기 팝업 (시안 2026-11-26). 제목·설명·질문은 서영님의 구글폼과 같은 문구
   opinion: {
-    title: "FEELM은 어떠셨나요?",
+    title: "Feelm은 어떠셨나요?",
     desc: "더 좋은 영화 추천 경험을 만들 수 있도록 여러분의 솔직한 이야기를 들려주세요.",
-    scaleLabel: "FEELM의 영화 추천은 만족스러우셨나요?",
+    scaleLabel: "Feelm의 영화 추천은 만족스러우셨나요?",
     scale: ["아쉬웠어요", "조금 아쉬웠어요", "보통이에요", "좋았어요", "너무 좋았어요"], // 이모지 5단계의 설명 (화면 읽기 프로그램용)
     low: "아쉬웠어요",
     high: "너무 좋았어요",
@@ -200,7 +200,7 @@ export const copy = {
     overview: "줄거리",
     // 한줄평 칸 (12/3 태오, docs/designs/comments-v1.md). 누가 쓴 글인지 제목 옆 ⓘ 아이콘의 말풍선으로 밝힌다
     audienceTitle: "먼저 본 사람들",
-    audienceSource: "feelm에서 이 영화를 보고 온 사람들이 남긴 글이에요",
+    audienceSource: "Feelm에서 이 영화를 보고 온 사람들이 남긴 글이에요",
     // 아직 한 줄도 없을 때. 칸을 숨기지 않고 채울 길을 알려 준다
     audienceEmpty: "아직 남긴 사람이 없어요. 보고 나서 첫 한줄평을 남겨 주세요.",
     // 표정 이름(화면 읽기 프로그램용). 만족도 카드의 choices와 같은 말
@@ -303,6 +303,6 @@ export const copy = {
 
 // 링크 공유 카드(오픈그래프): 카카오톡·슬랙 등에 링크를 붙였을 때 보이는 제목·설명 (서영님 확정 문구 2026-11-27, 서영님 허락을 받고 민주가 적음)
 export const share = {
-  title: "feelm: 기분에 딱 맞는 영화 한 편",
+  title: "Feelm: 기분에 딱 맞는 영화 한 편",
   description: "오늘 기분을 적으면 내 OTT에서 바로 볼 영화를 골라 드려요",
 } as const;

@@ -11,7 +11,7 @@ import GoogleAnalytics from "./components/GoogleAnalytics";
 // 모든 화면이 공통으로 쓰는 틀.
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
-  title: "feelm",
+  title: "Feelm",
   description: "한 줄 쓰면 내 OTT에 있는 영화 딱 1편을 추천해 주는 감정 큐레이션",
   // 검색엔진에 이 페이지의 대표 주소를 알려 준다 (주소 뒤에 ?team=1 같은 값이 붙어도 같은 페이지로 본다)
   alternates: { canonical: "/" },
@@ -26,7 +26,7 @@ export const metadata: Metadata = {
   openGraph: {
     type: "website",
     url: "/",
-    siteName: "feelm",
+    siteName: "Feelm",
     locale: "ko_KR",
     title: share.title,
     description: share.description,
