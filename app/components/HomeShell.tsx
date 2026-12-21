@@ -234,12 +234,6 @@ export default function HomeShell() {
   const lastChoice = useRef<Choice | null>(null); // 다시 추천받기는 같은 감정·같은 방향을 그대로 쓴다
   const clicked = useRef(new Set<string>()); // 보러 가기를 이미 누른 추천 ID. 추천 1건당 첫 클릭만 결정으로 센다 (GA is_first_click)
   const scroller = useRef<HTMLElement>(null);
-  // 오브 뒤의 빛 번짐은 스크롤 영역(main) 바깥에 있어서, 첫 화면이 길어져(만족도 카드 등) 스크롤되면 오브만 올라가고 빛은 남는다.
-  // 스크롤한 만큼 빛도 translate로 같이 올린다. top·transform의 0.7초 전환과 따로 움직여서 스크롤에 늦게 따라오지 않는다 (12/3)
-  const glow = useRef<HTMLSpanElement>(null);
-  const followScroll = (e: { currentTarget: HTMLElement }) => {
-    glow.current?.style.setProperty("translate", `0 ${-e.currentTarget.scrollTop}px`);
-  };
   const leaveTimer = useRef<number | undefined>(undefined);
   const typed = useRef(false); // input_start는 처음 타이핑할 때 한 번만 보낸다
   const recIndex = useRef(0); // 이번 방문에서 몇 번째로 받은 추천인지 (GA rec_index). 첫 추천이 1
@@ -723,18 +717,6 @@ export default function HomeShell() {
   return (
     // home-root(home.css): 화면 높이를 채우고, 웹에서 창이 높을 때 내용을 내리는 양과 첫 화면 간격을 정한다
     <div className="home-root relative flex w-full flex-col overflow-clip bg-bg">
-      {/* 오브 뒤의 빛 번짐. 스크롤 영역(main) 안에 두면 헤더 경계에서 잘리므로 바깥에 두고, 오브 중심을 따라 같은 시간·곡선으로 움직인다.
-          하-6(QA 11/27 "빛 번짐을 지금보다 10% 줄이기"): 지름을 440px에서 396px로 줄였다 */}
-      {phase !== "result" && (
-      <span
-        ref={glow}
-        aria-hidden
-        className={`home-glow pointer-events-none absolute left-1/2 size-[396px] rounded-full transition-[top,transform] duration-700 ease-(--home-ease-linger) motion-reduce:transition-none`}
-        // 내용을 내린 만큼(--home-shift) 빛 번짐도 같이 내린다. 빠뜨리면 오브만 내려가고 빛은 위에 남는다
-        style={{ top: `calc(${68 + (big ? orbTop + 66 : 24)}px + var(--home-shift, 0px))`, transform: `translate(-50%, -50%) scale(${big ? 1 : 0.5})` }}
-      />
-      )}
-
       {/* 헤더는 바탕 없이 화면 위에 떠 있다. 자리를 따로 차지하지 않아서 내용이 헤더 경계에서 끊겨 보이지 않는다 */}
       <header className="pointer-events-none absolute inset-x-0 top-0 z-20 flex h-[68px] items-center px-4 lg:px-6">
         {/* 로고는 심벌만 쓴다. 누르면 처음 화면으로 돌아간다 */}
@@ -745,7 +727,7 @@ export default function HomeShell() {
       </header>
 
       {/* 헤더 높이만큼 위 여백을 두고 화면 맨 위부터 차지한다. 스크롤해 올라간 내용은 로고 아래에서 선으로 잘리지 않고 서서히 사라진다 */}
-      <main ref={scroller} onScroll={followScroll} className="no-scrollbar relative flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-clip pt-[68px] [mask-image:linear-gradient(to_bottom,transparent_0,transparent_16px,black_68px)]">
+      <main ref={scroller} className="no-scrollbar relative flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-clip pt-[68px] [mask-image:linear-gradient(to_bottom,transparent_0,transparent_16px,black_68px)]">
         {/* 웹: 창이 높으면 내용이 위에 몰리고 아래가 텅 비어서(11/30 태오 시안), 남는 높이의 절반 + 창 높이의 5%만큼 내용을 내린다.
             모든 단계가 같은 만큼 내려가므로 오브 자리는 단계가 바뀌어도 그대로다. 결과 화면은 내용이 길어서 덜 내린다.
             내리는 양은 home.css의 --home-shift · --result-shift에 있다. 창이 낮으면 0이고, 폰 배치에서는 이 칸이 없다 */}
