@@ -12,7 +12,7 @@
 /* 화면 전체 틀 (HomeShell의 맨 바깥). 폰 배치(1024px 미만)는 바뀌지 않는다: 내림 0, 간격 그대로.
    --home-shift: 웹(1024px~)에서 창이 높을 때 내용을 아래로 내리는 양 (11/30 태오 시안의 값 그대로).
      남는 높이의 절반 + 창 높이의 5%. 가운데보다 살짝 아래에 놓인다. 창이 낮으면(약 730px 아래) 0이다.
-     오브 위의 빈 칸과 오브 뒤 빛 번짐이 같은 값을 쓴다(HomeShell.tsx). 한쪽만 내리면 오브와 빛이 어긋난다.
+     오브 위의 빈 칸이 이 값을 쓴다(HomeShell.tsx). 오브 뒤 빛 번짐은 두지 않는다(12/21 태오 결정).
    --result-shift: 결과 화면은 내용이 길어서 덜 내린다.
    --home-gap-*: 웹 첫 화면의 간격. 높이가 넉넉하면(787px~) 11/27 저녁 시안 값(54 · 36 · 28px)을 쓰고,
      낮은 화면(작은 노트북, 브라우저를 확대했을 때)에서는 스크롤이 생기지 않게 좁은 값(24 · 16 · 8px)을 쓴다 */
@@ -82,16 +82,6 @@
 
 .home-ott-settle {
   animation: home-ott-settle 0.22s var(--home-ease-linger) both;
-}
-
-/* 오브 뒤의 빛 번짐. blur 필터 대신 방사형 그라데이션을 써서 가장자리가 네모로 끊기지 않는다 */
-.home-glow {
-  background: radial-gradient(
-    closest-side,
-    color-mix(in srgb, var(--color-ember) 20%, transparent) 0%,
-    color-mix(in srgb, var(--color-ember) 9%, transparent) 45%,
-    transparent 100%
-  );
 }
 
 /* 고른 카드 둘레의 은은한 빛 (v1 시안) */
