@@ -432,6 +432,53 @@ test.describe("기록", () => {
     await expect(page.locator(".jr")).toBeVisible();
   });
 
+  test("영화가 찍힌 장에 기록을 남기면 그 영화가 서랍에 꽂힌다", async ({
+    page,
+  }) => {
+    await mockApi(page);
+    await withTypewriter(page);
+    await page.addInitScript(() => {
+      if (localStorage.getItem("feelm:journal")) return;
+      localStorage.setItem(
+        "feelm:journal",
+        JSON.stringify([
+          {
+            day: "2026-12-20",
+            mood: "쉬고 싶었다",
+            movie: { id: 496243, title: "기생충", poster: "/poster.jpg" },
+            after: null,
+            note: "",
+            at: 1,
+          },
+        ]),
+      );
+    });
+    await page.goto("/");
+    await enter(page);
+    const jr = page.getByRole("dialog", { name: j.title });
+    const drawer = () =>
+      page.evaluate(() =>
+        JSON.parse(localStorage.getItem("feelm:drawer") ?? "[]").map(
+          (m: { id: number }) => m.id,
+        ),
+      );
+    expect(await drawer()).not.toContain(496243);
+    // 영화가 찍힌 장에서 쓰기를 시작한다(이미 타자 줄이 나와 있으면 그대로 친다)
+    const paper = jr.locator(".jr-paper", { hasText: "기생충" });
+    const box = paper.getByRole("textbox", { name: j.after });
+    if (!(await box.count()))
+      await paper.getByRole("button", { name: j.write }).click();
+    await paper
+      .getByRole("textbox", { name: j.after })
+      .fill("보고 나서 한참 앉아 있었다");
+    await paper.getByRole("button", { name: j.save }).click();
+    await expect.poll(drawer).toContain(496243);
+    // 쓴 글은 서랍 목록에 들어가지 않는다(영화 번호와 제목, 포스터만)
+    expect(
+      await page.evaluate(() => localStorage.getItem("feelm:drawer")),
+    ).not.toContain("한참");
+  });
+
   test("종이에서 봤어요를 누른 영화만 서랍에 꽂히고, 여섯 장부터는 두 줄로 펼쳐진다", async ({
     page,
   }) => {

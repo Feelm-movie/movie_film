@@ -25,6 +25,7 @@ import {
   loadJournal,
   paperDate,
   writeNote,
+  writeResult,
   type JournalPage,
   exportJournal,
   importJournal,
@@ -229,10 +230,21 @@ export default function Journal({
   const [typedAt, setTypedAt] = useState<Record<string, number>>({}); // 날짜별로 다시 찍을 때 key를 바꾼다
   const rail = useRef<HTMLDivElement>(null);
 
+  // 책장에서 "기록하러 가기"로 넘어올 때 펼칠 장(없으면 가장 최근 장)
+  const jump = useRef<string | null>(null);
   useEffect(() => {
     // 처음 열면 가장 최근 장(오른쪽 끝)에서 시작한다
     const r = rail.current;
-    if (r) r.scrollLeft = r.scrollWidth;
+    if (!r) return;
+    const at = jump.current
+      ? pages.findIndex((p) => p.id === jump.current)
+      : -1;
+    jump.current = null;
+    const slot = at >= 0 ? (r.children[at] as HTMLElement | undefined) : null;
+    if (!slot) return void (r.scrollLeft = r.scrollWidth);
+    r.scrollLeft = slot.offsetLeft - (r.clientWidth - slot.offsetWidth) / 2;
+    setActive(at);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 단계가 바뀔 때만 자리를 잡는다
   }, [stage]);
 
   const close = () => {
@@ -329,6 +341,8 @@ export default function Journal({
     haptic("success");
     setPages(writeNote(p.id, draft));
     keepJournal();
+    // 영화가 찍힌 장에 기록을 남겼으면 그 영화는 본 영화다: 포스터가 서랍에 꽂히고 뒷면에 이 기록이 보인다(12/22 태오)
+    if (p.movie && draft.trim()) setDrawer(addToDrawer(p.movie));
     track("journal_write", {
       has_movie: p.movie !== null,
       typewriter: typewriter ?? FIRST_TYPEWRITER,
@@ -338,7 +352,7 @@ export default function Journal({
     setWriting(null);
   };
 
-  // 서랍의 포스터: 봤다고 알려 준 영화만 꽂힌다(최근 것부터, 열 장까지). 뒷면에는 그 영화가 적힌 장의 기록이 보인다.
+  // 서랍의 포스터: 봤다고 알려 준 영화와 기록을 남긴 영화가 꽂힌다(최근 것부터, 열 장까지). 뒷면에는 그 영화가 적힌 장의 기록이 보인다.
   // 본 영화가 다섯 편이 안 되면 남는 자리는 기본으로 꽂아 둔 영화가 채운다
   const [hidden, setHidden] = useState<string[]>(() => loadHidden());
   const shelfPosters: ShelfPoster[] = [];
@@ -349,6 +363,7 @@ export default function Journal({
       src: tmdbImage(m.poster, "w342"),
       title: m.title,
       id: m.id,
+      movieId: m.id,
       day: page?.day,
       mood: page?.mood,
       note: page?.note,
@@ -360,8 +375,18 @@ export default function Journal({
       shelfPosters.length < 5 &&
       !hidden.includes(src) &&
       !shelfPosters.some((x) => x.src === src)
-    )
-      shelfPosters.push({ src, title: f.title });
+    ) {
+      // 기본으로 꽂아 둔 영화도 기록을 남긴 장이 있으면 뒷면에 보이고, 없으면 기록하러 갈 수 있다
+      const page = [...saved].reverse().find((p) => p.movie?.id === f.id);
+      shelfPosters.push({
+        src,
+        title: f.title,
+        movieId: f.id,
+        day: page?.day,
+        mood: page?.mood,
+        note: page?.note,
+      });
+    }
   }
 
   return createPortal(
@@ -458,6 +483,41 @@ export default function Journal({
                 setDrawer(loadDrawer());
               } else setHidden(hidePoster(p.src));
               track("journal_poster_remove", {});
+            }}
+            onPosterWrite={(p) => {
+              // 그 영화가 찍힌 장으로 가서 바로 쓴다. 찍힌 장이 없으면(만족도 카드로만 알려 준 영화, 기본으로 꽂아 둔 영화) 오늘 장에 그 영화를 찍는다
+              const movieId = p.movieId;
+              if (movieId === undefined) return;
+              let list = saved;
+              const find = () =>
+                [...list].reverse().find((x) => x.movie?.id === movieId);
+              let page = find();
+              if (!page) {
+                const poster =
+                  drawer.find((d) => d.id === movieId)?.poster ??
+                  SHELF_FAVORITES.find((f) => f.id === movieId)?.poster ??
+                  null;
+                writeResult("", {
+                  id: movieId,
+                  title: p.title,
+                  poster_path: poster,
+                });
+                list = loadJournal();
+                setPages(list);
+                page = find();
+              }
+              if (!page) return;
+              haptic("tap");
+              track("journal_poster_write", {});
+              // 타자기를 아직 고르지 않았으면 기본 타자기로 쓴다
+              if (!typewriter) {
+                saveTypewriter(FIRST_TYPEWRITER);
+                setTypewriter(FIRST_TYPEWRITER);
+              }
+              jump.current = page.id;
+              setWriting(page.id);
+              setDraft(page.note);
+              setStage("write");
             }}
             onPick={(id) => {
               picked(id);

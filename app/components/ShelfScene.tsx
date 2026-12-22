@@ -47,6 +47,8 @@ export type ShelfPoster = {
   note?: string;
   /** 봤다고 알려 준 영화의 번호. 기본으로 꽂아 둔 영화에는 없다 */
   id?: number;
+  /** 영화 번호(TMDB). 기본으로 꽂아 둔 영화에도 있다. "기록하러 가기"로 그 영화의 장을 찾거나 만들 때 쓴다 */
+  movieId?: number;
 };
 const POSTER_HINT_KEY = "feelm:poster_hint";
 const SHELVES = 2;
@@ -77,6 +79,7 @@ export default function ShelfScene({
   current,
   posters = [],
   onPosterRemove,
+  onPosterWrite,
   onPick,
   onFail,
 }: {
@@ -87,6 +90,8 @@ export default function ShelfScene({
   posters?: ShelfPoster[];
   /** 포스터를 꾹 눌러 위로 밀어 뺐을 때 */
   onPosterRemove?: (p: ShelfPoster) => void;
+  /** 뒤집은 포스터에 남긴 기록이 없을 때 "기록하러 가기"를 눌렀다 */
+  onPosterWrite?: (p: ShelfPoster) => void;
   onPick: (id: TypewriterId) => void;
   /** 3D를 그릴 수 없는 기기에서는 부모가 그림 방식으로 바꾼다 */
   onFail: () => void;
@@ -1303,7 +1308,9 @@ export default function ShelfScene({
               <button
                 key={id}
                 type="button"
-                className="tp-spot"
+                className={
+                  id === "posters" ? "tp-spot tp-spot-posters" : "tp-spot"
+                }
                 aria-label={id === "posters" ? j.posters : j.typewriters[id]}
                 data-current={current === id || undefined}
                 tabIndex={panning ? -1 : 0}
@@ -1322,6 +1329,12 @@ export default function ShelfScene({
                   api.current.select(id);
                 }}
               >
+                {/* 서랍 칸: 살짝 어두운 투명 아크릴 판과 제목으로 "여기를 누르면 내 기록이 있다"를 알린다(12/22 태오) */}
+                {id === "posters" && (
+                  <span className="tp-drawer-label" aria-hidden>
+                    {j.posters}
+                  </span>
+                )}
                 {id !== "posters" && isTypewriterLocked(id) && (
                   <span className="tp-spot-lock" aria-hidden>
                     <Lock size={12} strokeWidth={2.4} />
@@ -1437,6 +1450,21 @@ export default function ShelfScene({
             {hint && flip < 0 && shown.length > 0 && (
               <p className="tp-fan-hint">{j.posterRemoveHint}</p>
             )}
+            {/* 뒤집은 포스터에 남긴 기록이 없으면 그 영화의 종이로 바로 가는 길을 둔다(12/22 태오). 기본으로 꽂아 둔 영화도 같다 */}
+            {flip >= 0 &&
+              shown[flip] &&
+              !shown[flip].note &&
+              shown[flip].movieId !== undefined &&
+              onPosterWrite && (
+                <button
+                  type="button"
+                  key={shown[flip].movieId}
+                  className="tp-card-write home-press"
+                  onClick={() => onPosterWrite(shown[flip])}
+                >
+                  {j.posterWrite}
+                </button>
+              )}
             <p className="tp-card-text tp-card-gone" role="status">
               {removed}
             </p>

@@ -184,7 +184,7 @@ export const copy = {
     shelfTitle: "어떤 타자기로 쓸까요?",
     shelfLabel: "타자기 고르기",
     nextShelf: "다음 책장",
-    posters: "내가 본 영화",
+    posters: "기록한 영화",
     seen: "봤어요",
     // 관람평: 기록과 따로, 영화에 대한 한 줄만 적어 그 영화의 한줄평으로 올린다(12/21 태오). 기록은 가져오지 않는다
     share: "관람평 따로 적어 보기",
@@ -201,6 +201,7 @@ export const copy = {
     posterRemoveHint: "꾹 눌러 위로 밀면 서랍에서 빠져요",
     posterRemoved: (title: string) => `${title} 포스터를 서랍에서 뺐어요`,
     posterEmpty: "아직 남긴 기록이 없어요",
+    posterWrite: "기록하러 가기",
     prevShelf: "이전 책장",
     pick: "이 타자기로 쓰기",
     // 잠긴 타자기(12/21 태오): 기본 타자기와 맨 윗줄 두 대만 무료다
