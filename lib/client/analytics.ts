@@ -1,4 +1,5 @@
 import type { GaEvent } from "@/types/api";
+import { tossLog } from "./toss";
 
 // GA4 이벤트 전송. GA 스크립트(gtag)는 app/components/GoogleAnalytics.tsx가 붙인다.
 // 스크립트가 없을 때(개발 중, 광고 차단기)는 아무 일도 하지 않는다.
@@ -50,15 +51,38 @@ function isInternal() {
   }
 }
 
+// 토스 콘솔로도 보내는 이벤트 (12/22 태오). 토스 미니앱에서만 나간다 (lib/client/toss.ts의 tossLog).
+// 토스 콘솔 "핵심 지표"의 전환 지표로 고르려는 것이라 가장 중요한 행동만 둔다:
+// - result_view: 추천 결과가 화면에 뜸 → 대표 전환 "추천 받은 유저"
+// - ott_click: 보러 가기를 누름 / journal_write: 기록을 남김 → 그다음 단계를 보는 보조 전환
+// 오른쪽은 같이 보낼 값 이름이다. 범주 값만 고른다(영화 ID, 추천 ID처럼 종류가 끝없이 늘어나는 값은 뺀다).
+const TOSS_EVENTS: Partial<Record<GaEvent, readonly string[]>> = {
+  result_view: ["emotion", "on_my_ott", "rec_index"],
+  ott_click: ["provider", "is_my_ott", "from"],
+  journal_write: ["has_movie"],
+};
+
 export function track(event: GaEvent, params: Params = {}) {
-  if (typeof window === "undefined" || !window.gtag) return;
+  if (typeof window === "undefined") return;
+  // 참·거짓 값은 "true"/"false" 글자로 통일한다 (측정 계획서 3번)
+  const plain = (value: string | number | boolean) => (typeof value === "boolean" ? String(value) : value);
+  // 토스 콘솔: GA 스크립트가 막혀 있어도 나가야 해서 gtag 확인보다 먼저 보낸다. 팀원 접속(?team=1)은 보내지 않는다
+  const keys = TOSS_EVENTS[event];
+  if (keys && !isInternal()) {
+    const toToss: Record<string, string | number> = { app_version: APP_VERSION };
+    for (const key of keys) {
+      const value = params[key];
+      if (value !== undefined) toToss[key] = plain(value);
+    }
+    tossLog(event, toToss);
+  }
+  if (!window.gtag) return;
   try {
     const sent: Record<string, string | number> = { app_version: APP_VERSION };
     if (isInternal()) sent.traffic_type = "internal";
     for (const [key, value] of Object.entries(params)) {
       if (value === undefined) continue;
-      // 참·거짓 값은 "true"/"false" 글자로 통일한다 (측정 계획서 3번)
-      sent[key] = typeof value === "boolean" ? String(value) : value;
+      sent[key] = plain(value);
     }
     window.gtag("event", event, sent);
   } catch {
