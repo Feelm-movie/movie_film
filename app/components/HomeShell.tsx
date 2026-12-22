@@ -18,6 +18,7 @@ import {
   MAX_DISLIKED,
   type CommentMood,
   MAX_LIKED,
+  MAX_PASSED,
   MAX_SHOWN,
   type DirectionId,
   type EmotionId,
@@ -47,9 +48,13 @@ import { nextRecIndex } from "@/lib/client/recIndex";
 import {
   DISLIKED_KEY,
   LIKED_KEY,
+  PASSED_KEY,
   SEEN_KEY,
+  addPassed,
   addSeen,
   cleanSeen,
+  passedForRequest,
+  seenForRequest,
 } from "@/lib/client/seen";
 import { useStored } from "@/lib/client/storage";
 import {
@@ -75,7 +80,7 @@ import ReviewCard, { type AfterMood } from "./ReviewCard";
 import FirstAsk, { softRise } from "./FirstAsk";
 import Journal from "./Journal";
 import TabBar from "./TabBar";
-import { writeMood, writeResult } from "@/lib/client/journal";
+import { journalMovies, writeMood, writeResult } from "@/lib/client/journal";
 import { addToDrawer } from "@/lib/client/drawer";
 import InfoTip from "./InfoTip";
 import Orb, { type OrbState } from "./Orb";
@@ -339,6 +344,12 @@ export default function HomeShell() {
   useEffect(() => {
     liked.current = cleanSeen(storedLiked, MAX_LIKED);
   }, [storedLiked]);
+  // 5편 목록에 나왔지만 뽑히지 않은 영화(최대 MAX_PASSED편, 12/22). 서버가 빼지는 않고 뒤로 미룬다. ref에 두는 이유는 위와 같다
+  const [storedPassed, savePassed] = useStored<unknown>(PASSED_KEY, null);
+  const passed = useRef<SeenMovie[]>([]);
+  useEffect(() => {
+    passed.current = cleanSeen(storedPassed, MAX_PASSED);
+  }, [storedPassed]);
   // 본 뒤 만족도 카드 (lib/client/watched.ts). '보러 가기'를 누른 영화와 이미 물어본 영화를 기억한다
   const [storedWatched, saveWatched, watchedReady] = useStored<unknown>(
     WATCHED_KEY,
@@ -645,6 +656,10 @@ export default function HomeShell() {
         opts.quiet ? FINDING_SLOW_MS : SLOW_AFTER_MS,
       );
 
+      // 기록(종이)에 남긴 영화도 다시 추천되지 않게 seen 뒤에 합쳐 보낸다. 저장된 seen은 그대로 두고 보낼 때만 합친다
+      const sentSeen = seenForRequest(seen.current, journalMovies());
+      // 뽑히지 않은 후보. seen에 있는 영화는 어차피 빠지므로 빼고 보낸다
+      const sentPassed = passedForRequest(passed.current, sentSeen);
       try {
         const res = await requestRecommend({
           text: sent.text,
@@ -655,10 +670,12 @@ export default function HomeShell() {
           ...(choice.emotionRead === false ? { emotion_read: false } : {}),
           ...(choice.skipped ? { direction_skipped: true } : {}),
           // 최근 추천받은 영화. 없으면 칸 자체를 보내지 않는다
-          ...(seen.current.length ? { seen: seen.current } : {}),
+          ...(sentSeen.length ? { seen: sentSeen } : {}),
           // 싫어요한 영화. 마찬가지로 없으면 칸 자체를 보내지 않는다
           ...(disliked.current.length ? { disliked: disliked.current } : {}),
           ...(liked.current.length ? { liked: liked.current } : {}),
+          // 5편 목록에 나왔지만 뽑히지 않은 영화. 서버가 빼지 않고 뒤로 미룬다. 없으면 칸 자체를 보내지 않는다
+          ...(sentPassed.length ? { passed: sentPassed } : {}),
           // 이 문장으로 이미 화면에 지나간 영화. 첫 추천에는 없어서 칸 자체를 보내지 않는다
           ...(shown.current.length ? { shown: shown.current } : {}),
         });
@@ -733,6 +750,14 @@ export default function HomeShell() {
       title: result.movie.title,
     });
     saveSeen(seen.current);
+    // 함께 나온 후보(뽑히지 않은 영화)도 기억한다. 다음 추천에서 빠지지는 않고 뒤로 밀린다(서버가 점수를 깎는다)
+    const lost = (result.rejects ?? NO_REJECTS).filter(
+      (r) => r.id !== result.movie.id,
+    );
+    if (lost.length) {
+      passed.current = addPassed(passed.current, lost);
+      savePassed(passed.current);
+    }
     saveToday(addToday(storedToday, result.movie));
     // 기록: 오늘 장에 기분 한 줄만 적는다. 영화는 "보러 가기"를 눌렀을 때 찍는다(goWatch). 이 기기에만 남는다 (lib/client/journal.ts)
     if (lastSent.current) writeMood(lastSent.current.text);
@@ -769,7 +794,7 @@ export default function HomeShell() {
     // 전환이 도중에 취소돼도(탭을 가림, 다른 전환이 끼어듦) 화면은 이미 바뀌어 있다. 취소 알림만 조용히 넘긴다
     transition.ready?.catch(() => {});
     transition.finished?.catch(() => {});
-  }, [result, saveSeen, saveToday, storedToday]);
+  }, [result, savePassed, saveSeen, saveToday, storedToday]);
 
   const send = (text: string, chipId?: string) => {
     const value = text.trim().slice(0, INPUT_MAX);

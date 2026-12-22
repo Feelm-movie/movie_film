@@ -83,6 +83,17 @@ export function cleanJournal(raw: unknown): JournalPage[] {
     .slice(-MAX_PAGES);
 }
 
+/** 기록에 남긴 영화(번호와 제목만), 최근 장부터. 추천 요청의 seen에 합쳐 다시 추천되지 않게 한다(lib/client/seen.ts seenForRequest).
+ *  사용자가 쓴 글(기분 한 줄, 감상)은 꺼내지 않는다 */
+export function journalMovies(pages: JournalPage[] = loadJournal()): { id: number; title: string }[] {
+  const out: { id: number; title: string }[] = [];
+  for (let i = pages.length - 1; i >= 0; i--) {
+    const m = pages[i].movie;
+    if (m) out.push({ id: m.id, title: m.title });
+  }
+  return out;
+}
+
 export function loadJournal(): JournalPage[] {
   try {
     return cleanJournal(

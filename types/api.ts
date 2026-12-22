@@ -193,26 +193,38 @@ export type RecommendRequest = {
   direction_skipped?: boolean;
   // 사용자가 고른 방향. "그냥 골라 주세요"면 화면이 direction_guess ?? EMOTION_DIRECTIONS[emotion].default를 넣어 보냄
   direction: DirectionId;
-  // 이 브라우저에서 최근 추천받은 영화(최근 것부터 최대 20편). 서버가 이 영화들을 빼고 고른다.
+  // 이 브라우저에서 최근 추천받은 영화(최근 것부터 최대 MAX_SEEN편). 서버가 이 영화들을 빼고 고른다.
   // 화면이 localStorage에 기억해 두었다가 보냄. 로그인이 없어 브라우저 단위. 없거나 빈 배열이면 빼지 않음
+  // 12/22: 기록(종이)에 남긴 영화도 보낼 때 이 칸 뒤쪽에 합친다(저장된 목록은 그대로, 합쳐서 최대 MAX_SEEN_SENT편).
+  // 순서가 뜻을 가진다: 앞이 최근이다. 빼고 나서 5편을 못 채우면 서버가 맨 뒤(가장 오래된 것)부터 다시 허용한다.
+  // 임시 로직의 AI 지시문에는 앞의 20편 제목만 넣는다(토큰이 늘지 않게). 나머지는 번호로만 거른다
   seen?: SeenMovie[];
   // 이 브라우저에서 "이 영화 제외하기"(싫어요)를 누른 영화(최근 것부터 최대 50편, 설계 문서 "싫어요한 영화는 다시 안 뜨게 하기").
   // 서버가 추천 1편과 rejects 모두에서 빼고, AI에게도 후보로 내지 말라고 알린다.
-  // seen과 따로 두는 이유: 보관 편수가 다르고(20편/50편), 싫어요로 뺀 수(excluded_count)를 따로 세야 해서.
+  // seen과 따로 두는 이유: 보관 편수가 다르고(300편/50편), 싫어요로 뺀 수(excluded_count)를 따로 세야 해서.
   // 화면이 seen과 같은 방식으로 localStorage에 기억해 두었다가 보냄. 없거나 빈 배열이면 빼지 않음
   disliked?: SeenMovie[];
   // 같은 문장으로 "다른 영화 추천"을 누르는 동안 화면에 지나간 영화(추천 1편 + rejects, 최근 것부터 최대 100편).
   // 서버가 추천 1편과 rejects 모두에서 뺀다. 저장하지 않고 이번 문장 동안만 들고 있다가 보낸다(새 문장이면 비움).
-  // seen과 따로 두는 이유: 회차마다 5편씩 쌓여 seen(20편)에 넣으면 4회차에 꽉 차고 예전 추천이 밀려나서.
+  // seen과 따로 두는 이유: seen에는 추천 1편만 넣는다. 고민했던 후보까지 빼는 것은 이 문장 동안만이고, 그 뒤에는 passed로 미루기만 한다.
   // 없거나 빈 배열이면 빼지 않음
   shown?: SeenMovie[];
   // 본 뒤 만족도 카드에서 '좋아졌어요'라고 답한 영화(최근 것부터 최대 MAX_LIKED편, 12/3).
   // 서버가 이 영화들과 결(줄거리·분위기 벡터)이 비슷한 영화의 점수를 조금 올린다. 빼지는 않는다. 없거나 빈 배열이면 그대로
   liked?: SeenMovie[];
+  // 5편 목록에 나왔지만 추천 1편으로 뽑히지 않은 영화(rejects, 최근 것부터 최대 MAX_PASSED편, 12/22).
+  // 서버는 이 영화들을 빼지 않고 뒤로 미룬다: 점수를 깎아 다른 영화가 먼저 후보에 오르게 하고, 후보가 모자라면 그대로 다시 쓴다.
+  // 순서가 뜻을 가진다: 앞(최근에 본 것)일수록 많이 깎고 뒤로 갈수록 약해진다. seen에 있는 영화는 화면이 빼고 보낸다(어차피 빠지므로).
+  // 화면이 seen과 같은 방식으로 localStorage(feelm:passed)에 기억해 두었다가 보냄. 없거나 빈 배열이면 그대로
+  passed?: SeenMovie[];
 };
 
 export type SeenMovie = { id: number; title: string }; // id: TMDB 영화 ID(movie.id), title: 한국어 제목(movie.title)
-export const MAX_SEEN = 20;
+// 12/22: 20편에서 300편으로. 20편이면 며칠 만에 밀려나 같은 영화가 다시 추천됐다. 하루 한도(10번)를 매일 다 써도 한 달 치다
+export const MAX_SEEN = 300;
+// 요청에 실어 보내는 seen의 최대 편수: 기억해 둔 MAX_SEEN편 + 그 목록에서 이미 밀려난 기록(종이) 속 영화 몫 200편
+export const MAX_SEEN_SENT = 500;
+export const MAX_PASSED = 200; // 회차마다 4편씩 쌓이므로 50회차 분량
 export const MAX_DISLIKED = 50;
 export const MAX_LIKED = 10;
 export const MAX_SHOWN = 100;
@@ -261,6 +273,7 @@ export type Reject = {
 // 추천에만 있는 결과 'no_more' (200): 이 감정·방향·OTT로 보여 줄 영화를 다 보여 줌.
 // seen·shown을 빼기 전에는 후보가 충분했는데 빼고 나니 모자랄 때만 보낸다. 처음부터 후보가 적은 조합은 평소처럼 추천한다.
 // shown이 없거나 비어 있으면(그 문장의 첫 추천) seen 때문에 모자라도 no_more를 보내지 않고 평소처럼 추천한다(민주 11/29).
+// 12/22: seen만 걸려서 5편(추천 1 + 후보 4)을 못 채우면 서버가 가장 오래된 seen부터 다시 허용한다. shown과 disliked는 다시 허용하지 않는다.
 // ApiError(모든 API 공통)에 넣지 않은 이유: 감정 읽기에는 없는 결과이고, 오류 문구 표(content/copy.ts)가 ApiError마다
 // 문구를 요구해서 넣으면 이 파일만 바꾸는 PR로는 build가 깨진다. 화면은 오류 화면 대신 "다 보여 드렸어요" 안내를 띄운다
 export type RecommendError = ApiError | 'no_more';
