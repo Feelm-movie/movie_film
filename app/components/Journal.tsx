@@ -276,6 +276,50 @@ export default function Journal({
     });
   };
 
+  // 폰 키보드 (12/22 태오): 키보드가 올라오면 종이를 그 위로 줄이고, 글을 치는 줄(타자 레일)이 보이게 종이를 굴려 따라간다.
+  // 키보드는 화면 크기는 그대로 두고 보이는 영역(visualViewport)만 줄이므로, 가려진 높이를 재서 --kb로 넘긴다(journal.css)
+  const [kb, setKb] = useState(0);
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const measure = () => {
+      const hidden = Math.round(window.innerHeight - vv.height - vv.offsetTop);
+      setKb(hidden > 80 ? hidden : 0); // 주소창이 접히는 정도의 작은 변화는 키보드가 아니다
+    };
+    vv.addEventListener("resize", measure);
+    vv.addEventListener("scroll", measure);
+    return () => {
+      vv.removeEventListener("resize", measure);
+      vv.removeEventListener("scroll", measure);
+    };
+  }, []);
+  const follow = () => {
+    const paper = rail.current?.querySelector<HTMLElement>(".jr-on");
+    const row = paper?.querySelector<HTMLElement>(".jr-write .ts");
+    if (!paper || !row) return;
+    const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const box = paper.getBoundingClientRect();
+    const r = row.getBoundingClientRect();
+    const gap = 12;
+    let top = 0;
+    if (r.bottom > box.bottom - gap) top = r.bottom - box.bottom + gap;
+    else if (r.top < box.top + gap) top = r.top - box.top - gap;
+    if (top) paper.scrollBy({ top, behavior: calm ? "auto" : "smooth" });
+  };
+  useEffect(() => {
+    if (!writing) return;
+    // 브라우저가 입력 칸을 보이려고 화면 전체를 밀어 올렸으면 되돌린다(종이를 줄였으므로 밀 필요가 없다)
+    if (kb && window.visualViewport?.offsetTop) window.scrollTo(0, 0);
+    const id = requestAnimationFrame(follow); // 종이 높이가 바뀐 뒤에 잰다
+    return () => cancelAnimationFrame(id);
+  }, [kb, writing]);
+  // 줄이 늘면 타자 레일이 한 줄씩 내려가므로, 칠 때마다 레일이 보이는지 다시 본다
+  useEffect(() => {
+    if (!writing) return;
+    const id = requestAnimationFrame(follow);
+    return () => cancelAnimationFrame(id);
+  }, [draft, writing]);
+
   const startWrite = (p: JournalPage) => {
     setWriting(p.id);
     setDraft(p.note);
@@ -330,6 +374,7 @@ export default function Journal({
       style={
         {
           "--tw-case": TYPEWRITERS.find((t) => t.id === typewriter)?.body,
+          "--kb": `${kb}px`,
         } as CSSProperties
       }
     >
@@ -445,6 +490,25 @@ export default function Journal({
                 >
                   <article
                     className={`jr-paper ${i === active ? "jr-on" : ""}`}
+                    // 종이의 빈 곳을 누르면 바로 쓰기 시작한다(12/22 태오). 누른 그 순간에 입력 칸이 생기고 초점이 가야 폰 키보드가 올라온다
+                    onClick={(e) => {
+                      if (i !== active) return;
+                      const t = e.target as HTMLElement;
+                      if (
+                        t.closest(
+                          "button, a, input, textarea, select, label, .jr-share",
+                        )
+                      )
+                        return;
+                      if (window.getSelection()?.toString()) return; // 글자를 끌어 고르는 중
+                      if (writing === p.id) {
+                        e.currentTarget
+                          .querySelector<HTMLElement>(".ts-input")
+                          ?.focus();
+                        follow();
+                      } else if (!writing && sharing?.day !== p.id)
+                        startWrite(p);
+                    }}
                     style={
                       { "--tilt": `${i % 2 ? 0.7 : -0.6}deg` } as CSSProperties
                     }
@@ -565,7 +629,9 @@ export default function Journal({
                               value={draft}
                               onChange={type}
                               onSubmit={() => draft.trim() && stamp(p)}
-                              onFocusChange={() => {}}
+                              onFocusChange={(on) => {
+                                if (on) requestAnimationFrame(follow);
+                              }}
                               label={j.after}
                               submitLabel={j.save}
                               maxLength={NOTE_MAX}

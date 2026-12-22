@@ -83,6 +83,8 @@ export default function TypeSheet({
     );
   const [date] = useState(() => paperDate(todayKey())); // 기록 화면 안에서만 그려진다(브라우저)
   const [focused, setFocused] = useState(false);
+  // 글이 타자 줄 영역보다 길어졌는가. 길어진 뒤에만 위쪽을 흐리게 한다(짧을 때 흐리면 첫 줄이 지워져 보인다)
+  const [over, setOver] = useState(false);
 
   // 캡슐은 커서 자리에 선다. 커서가 있는 줄이 레일 바로 위에 오게 종이를 맞춘다
   useLayoutEffect(() => {
@@ -100,6 +102,7 @@ export default function TypeSheet({
       const lines = Math.max(1, Math.round(p.offsetHeight / LH));
       setShift(Math.max(0, lines - 1 - line) * LH);
       room.current = { lh: LH, max: (lines - 1) * LH };
+      setOver(p.offsetHeight > (p.parentElement?.clientHeight ?? 0) + 1);
       halt.current(); // 글을 치거나 커서를 옮기면 감던 종이가 멈추고 커서 줄로 돌아온다
       peekRef.current = 0;
       setPeek(0);
@@ -298,7 +301,7 @@ export default function TypeSheet({
           {date}
         </p>
         {/* 타자 줄: 마지막 줄이 레일 바로 위에 오고, 앞줄은 위로 밀려 올라가며 흐려진다 */}
-        <div className="ts-lines" aria-hidden>
+        <div className={`ts-lines ${over ? "ts-over" : ""}`} aria-hidden>
           <p
             className={`ts-text ${glide ? `ts-${glide}` : ""}`}
             style={{ transform: `translateY(${shift + peek}px)` }}

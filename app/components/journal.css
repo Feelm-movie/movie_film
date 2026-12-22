@@ -16,7 +16,8 @@
   z-index: 55;
   display: flex;
   flex-direction: column;
-  padding-bottom: var(--tabbar-h, 0px);
+  /* 폰 키보드가 올라오면(--kb, Journal.tsx) 탭 바 자리 대신 키보드 높이만큼 비워 종이가 키보드 위에 선다 */
+  padding-bottom: max(var(--tabbar-h, 0px), var(--kb, 0px));
   background: var(--color-bg);
   animation: jr-open 0.5s var(--ease-out-expo) both;
 }
@@ -54,7 +55,7 @@
 .jr-paper {
   position: relative;
   width: 100%;
-  max-height: calc(100svh - 150px - var(--tabbar-h, 0px));
+  max-height: calc(100svh - 150px - max(var(--tabbar-h, 0px), var(--kb, 0px)));
   overflow-y: auto;
   scrollbar-width: none; /* 종이 옆에 회색 막대가 서지 않게. 스크롤은 그대로 된다 */
   padding: 26px 22px 24px;
@@ -110,7 +111,7 @@
 .jr-link { margin-top: 8px; min-height: 36px; padding: 0 2px; font-family: var(--font-sans); font-size: 13px; font-weight: 600; color: #8a5300; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 
 /* 종이 위에서 감상 쓰기: 밑줄 친 빈 줄에 타자기 커서 */
-.jr-write { margin-top: 8px; }
+.jr-write { margin-top: 12px; }
 .jr-input {
   width: 100%;
   resize: none;
