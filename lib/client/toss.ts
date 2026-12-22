@@ -4,7 +4,7 @@ import { DEVICE_PATTERN } from "@/types/api";
 // - SDK(@apps-in-toss/web-framework)는 토스용 빌드(npm run build:toss)에서만 불러온다.
 //   웹(Vercel) 빌드에서는 loadSdk의 조건이 false로 굳어서 import() 줄이 번들에서 통째로 빠진다.
 // - SDK를 못 불러오거나(토스 밖 브라우저, 오래된 토스 앱) 호출이 실패해도 화면은 웹과 똑같이 동작한다. 여기서는 오류를 밖으로 던지지 않는다.
-// - 쓰는 함수는 SDK 3.13.0 타입 정의 기준이다: graniteEvent, Screen.close, Device.openURL, User.getAnonymousKey
+// - 쓰는 함수는 SDK 3.13.0 타입 정의 기준이다: graniteEvent, Screen.close, Device.openURL, User.getAnonymousKey, Analytics.log
 
 /** 토스용 정적 빌드인지. next.config.ts가 빌드할 때 "toss" 또는 "web"으로 박아 넣는다 */
 export const isToss = process.env.NEXT_PUBLIC_FEELM_TARGET === "toss";
@@ -145,4 +145,19 @@ export function openExternal(e: { preventDefault: () => void }, url: string) {
   if (!isToss || !isWebUrl(url)) return;
   e.preventDefault();
   void openInToss(url);
+}
+
+// ── 토스 콘솔 이벤트 ──
+// 토스 콘솔의 "핵심 지표"(전환 지표)는 토스로 보낸 이벤트만 고를 수 있다. GA로만 보내면 콘솔에는 방문·체류 같은 기본 이벤트밖에 안 보인다.
+// 그래서 가장 중요한 행동 몇 가지만 토스로도 보낸다(공식 문서 "로그(이벤트) 가이드": 분석 목적에 필요한 이벤트만 고른다).
+// - 무엇을 어떤 이름으로 보낼지는 lib/client/analytics.ts의 TOSS_EVENTS가 정한다. 여기는 보내기만 한다.
+// - 값은 감정·OTT 이름 같은 범주 값만 온다(track이 받는 값과 같다). 사용자가 쓴 문장, 기록 내용은 오지 않는다.
+// - 토스 QR 테스트(샌드박스)에서는 SDK가 콘솔에만 찍고 보내지 않는다. 오래된 토스 앱에서는 조용히 무시된다.
+
+/** 토스 콘솔로 이벤트 하나를 보낸다. 토스가 아니거나 실패하면 아무 일도 하지 않는다 */
+export function tossLog(name: string, params: Record<string, string | number> = {}) {
+  if (!isToss) return;
+  void loadSdk()
+    .then((sdk) => sdk?.Analytics.log({ log_name: name, log_type: "event", params }))
+    .catch(() => {});
 }
