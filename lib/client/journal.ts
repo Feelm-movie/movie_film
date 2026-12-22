@@ -1,6 +1,8 @@
 import { todayKey } from "./today";
 
-// 기록 (12/21 태오, Platen 참고): 날짜마다 종이 한 장. 그날 쓴 기분 한 줄, 그날 추천받은 영화, 본 뒤 감상이 한 장에 찍힌다.
+// 기록 (12/21 태오, Platen 참고): 종이 한 장에 그날 쓴 기분 한 줄, 추천받은 영화, 본 뒤 감상이 찍힌다.
+// 12/22 태오: 보기로 한 영화마다 새 장이 생기고 "영화를 본 후 마음" 칸은 비어 있다. 그날 미리 써 둔 글은 영화 없는 장으로 따로 남는다.
+// 그래서 하루에 여러 장이 있을 수 있고, 장은 id로 가린다(예전 기록은 날짜가 id다).
 // 로그인이 없어서 이 기기의 브라우저 저장소에만 둔다. 사용자가 쓴 문장과 감상은 서버나 GA로 보내지 않는다.
 // 포스터는 그림을 저장하지 않고 TMDB 포스터 경로만 둔다(볼 때 불러온다).
 // 영화 리뷰(만족도 카드의 표정, 한줄평)와는 별개의 기능이다. 리뷰에서 고른 값은 여기에 넣지 않는다.
@@ -14,6 +16,8 @@ export const NOTE_MAX = 300;
 export type JournalAfter = "bad" | "okay" | "good";
 export type JournalMovie = { id: number; title: string; poster: string | null };
 export type JournalPage = {
+  /** 장을 가리는 값. 그날 첫 장은 날짜, 영화 때문에 새로 생긴 장은 "날짜#영화번호" */
+  id: string;
   day: string;
   mood: string;
   movie: JournalMovie | null;
@@ -42,10 +46,13 @@ const validMovie = (m: unknown): m is JournalMovie => {
 /** 저장소 값을 믿을 수 있는 목록으로 고친다. 날짜 오름차순, 같은 날짜는 하나만 */
 export function cleanJournal(raw: unknown): JournalPage[] {
   if (!Array.isArray(raw)) return [];
-  const byDay = new Map<string, JournalPage>();
+  const byId = new Map<string, JournalPage>();
   for (const p of raw) {
     if (typeof p !== "object" || p === null) continue;
-    const { day, mood, movie, after, note, at } = p as Record<string, unknown>;
+    const { id, day, mood, movie, after, note, at } = p as Record<
+      string,
+      unknown
+    >;
     if (
       typeof day !== "string" ||
       !DAY.test(day) ||
@@ -53,7 +60,12 @@ export function cleanJournal(raw: unknown): JournalPage[] {
       typeof at !== "number"
     )
       continue;
-    byDay.set(day, {
+    const key =
+      typeof id === "string" && id.startsWith(day) && id.length <= 40
+        ? id
+        : day;
+    byId.set(key, {
+      id: key,
       day,
       mood: mood.slice(0, MOOD_MAX),
       movie: validMovie(movie)
@@ -66,8 +78,8 @@ export function cleanJournal(raw: unknown): JournalPage[] {
       at,
     });
   }
-  return [...byDay.values()]
-    .sort((a, b) => a.day.localeCompare(b.day))
+  return [...byId.values()]
+    .sort((a, b) => a.day.localeCompare(b.day) || a.at - b.at)
     .slice(-MAX_PAGES);
 }
 
@@ -89,26 +101,29 @@ function save(pages: JournalPage[]) {
   }
 }
 
-/** 추천 결과가 뜰 때: 오늘 장에 기분 한 줄과 영화를 적는다. 같은 날 여러 번 추천받으면 마지막 것이 남는다(감상은 같은 영화일 때만 남긴다) */
-/** 추천을 받은 순간: 오늘 장에 기분 한 줄만 적는다. 영화는 "보러 가기"를 눌러 보기로 했을 때 찍힌다(writeResult).
- *  오늘 이미 보기로 한 영화가 찍혀 있으면 그 장은 건드리지 않는다(기분과 영화가 어긋나지 않게) */
+/** 추천을 받은 순간: 오늘의 빈 장(영화도 글도 없는 장)에 기분 한 줄만 적는다. 오늘 장이 하나도 없으면 새로 만든다.
+ *  영화는 "보러 가기"를 눌러 보기로 했을 때 찍힌다(writeResult). 이미 글이나 영화가 있는 장은 건드리지 않는다 */
 export function writeMood(mood: string, now = new Date()) {
   const day = todayKey(now);
   const pages = loadJournal();
-  const old = pages.find((p) => p.day === day);
-  if (old?.movie) return;
+  const todays = pages.filter((p) => p.day === day);
+  const blank = todays.find((p) => !p.movie && !p.note);
+  if (!blank && todays.length > 0) return;
   const page: JournalPage = {
+    id: blank?.id ?? day,
     day,
     mood: mood.trim().slice(0, MOOD_MAX),
     movie: null,
     after: null,
-    note: old?.note ?? "",
-    at: now.getTime(),
+    note: "",
+    at: blank?.at ?? now.getTime(),
   };
-  save(cleanJournal([...pages.filter((p) => p.day !== day), page]));
+  save(cleanJournal([...pages.filter((p) => p.id !== page.id), page]));
 }
 
-/** "보러 가기"를 누른 순간: 오늘 장에 그 영화를 찍는다. 기분 한 줄을 모르면(새로고침 뒤) 적혀 있던 것을 둔다 */
+/** "보러 가기"를 누른 순간: 그 영화의 장을 만든다. "영화를 본 후 마음" 칸은 비어 있다.
+ *  오늘 같은 영화의 장이 있으면 그 장을 그대로 두고, 오늘의 빈 장(글 없는 장)이 있으면 거기에 찍는다.
+ *  그날 미리 써 둔 글은 영화 없는 장으로 남는다. 기분 한 줄을 모르면(새로고침 뒤) 빈 장에 적혀 있던 것을 쓴다 */
 export function writeResult(
   mood: string,
   movie: { id: number; title: string; poster_path: string | null },
@@ -116,17 +131,22 @@ export function writeResult(
 ) {
   const day = todayKey(now);
   const pages = loadJournal();
-  const old = pages.find((p) => p.day === day);
-  const same = old?.movie?.id === movie.id;
+  const todays = pages.filter((p) => p.day === day);
+  const same = todays.find((p) => p.movie?.id === movie.id);
+  const blank = todays.find((p) => !p.movie && !p.note);
+  const text = mood.trim().slice(0, MOOD_MAX);
+  const base = same ?? blank;
+  const taken = new Set(pages.map((p) => p.id));
   const page: JournalPage = {
+    id: base?.id ?? (taken.has(day) ? `${day}#${movie.id}` : day),
     day,
-    mood: mood.trim().slice(0, MOOD_MAX) || (old?.mood ?? ""),
+    mood: text || (base?.mood ?? ""),
     movie: { id: movie.id, title: movie.title, poster: movie.poster_path },
-    after: same ? old!.after : null,
-    note: same || !old?.movie ? (old?.note ?? "") : "",
-    at: now.getTime(),
+    after: same?.after ?? null,
+    note: same?.note ?? "",
+    at: base?.at ?? now.getTime(),
   };
-  save(cleanJournal([...pages.filter((p) => p.day !== day), page]));
+  save(cleanJournal([...pages.filter((p) => p.id !== page.id), page]));
 }
 
 /** 본 뒤 감상: 그 영화가 적힌 가장 최근 장에 남긴다. 그런 장이 없으면 아무것도 하지 않는다 */
@@ -147,15 +167,16 @@ export function writeAfter(
   return pages;
 }
 
-/** 기록 쓰기: 그 날짜 장에 내 글을 남긴다. 오늘 장은 추천을 받지 않았어도 쓸 수 있어서, 없으면 빈 장을 만든다 */
-export function writeNote(day: string, note: string, now = new Date()) {
+/** 기록 쓰기: 그 장에 내 글을 남긴다. 오늘 장은 추천을 받지 않았어도 쓸 수 있어서, 없으면 빈 장을 만든다 */
+export function writeNote(id: string, note: string, now = new Date()) {
   const pages = loadJournal();
   const text = note.trim().slice(0, NOTE_MAX);
-  const i = pages.findIndex((p) => p.day === day);
+  const i = pages.findIndex((p) => p.id === id);
   if (i >= 0) pages[i] = { ...pages[i], note: text };
-  else if (day === todayKey(now))
+  else if (id === todayKey(now))
     pages.push({
-      day,
+      id,
+      day: id,
       mood: "",
       movie: null,
       after: null,
@@ -199,7 +220,7 @@ export function exportJournal(
   );
 }
 
-/** 내보낸 파일을 읽어 지금 기록에 합친다. 같은 날짜는 더 나중에 쓴 장이 남는다. 기록 파일이 아니면 null */
+/** 내보낸 파일을 읽어 지금 기록에 합친다. 같은 장은 더 나중에 쓴 것이 남는다. 기록 파일이 아니면 null */
 export function importJournal(
   text: string,
 ): { added: number; pages: JournalPage[]; drawer: unknown } | null {
@@ -215,12 +236,12 @@ export function importJournal(
   const incoming = cleanJournal(file.pages);
   // 서랍(본 영화 목록)만 든 파일도 받는다
   if (incoming.length === 0 && !Array.isArray(file.drawer)) return null;
-  const byDay = new Map(loadJournal().map((p) => [p.day, p]));
+  const byDay = new Map(loadJournal().map((p) => [p.id, p]));
   let added = 0;
   for (const p of incoming) {
-    const mine = byDay.get(p.day);
+    const mine = byDay.get(p.id);
     if (!mine) added += 1;
-    if (!mine || p.at > mine.at) byDay.set(p.day, p);
+    if (!mine || p.at > mine.at) byDay.set(p.id, p);
   }
   const pages = cleanJournal([...byDay.values()]);
   save(pages);

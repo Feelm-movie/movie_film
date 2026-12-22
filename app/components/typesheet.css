@@ -118,8 +118,14 @@
   .ts-key { transition: none; }
 }
 
+/* 종이 감기: 끄는 동안은 손을 그대로 따라오고, 놓으면 줄에 맞춰 선다 */
+.ts-text.ts-free { transition: none; }
+.ts-text.ts-settle { transition: transform 0.32s cubic-bezier(0.23, 1, 0.32, 1); }
+@media (prefers-reduced-motion: reduce) { .ts-text.ts-settle { transition: none; } }
+
 /* 기록 종이 안에서 쓸 때: 종이는 이미 있으므로 타자 줄과 레일만 그린다. 레일은 종이 양 끝까지 닿는다 */
-.ts-bare { margin: 4px -22px 0; --ts-blank: 60px; }
+/* 기록에서는 쓰는 자리가 넉넉해야 한다 (12/22 태오): 화면 높이의 28%, 다섯 줄에서 아홉 줄까지 보인다 */
+.ts-bare { margin: 4px -22px 0; --ts-blank: 60px; --ts-lines: clamp(140px, 28svh, 252px); }
 .ts-bare .ts-paper { background: none; box-shadow: none; border-radius: 0; }
 .ts-bare .ts-date { display: none; }
 .ts-bare .ts-bar { left: 0; right: 0; }

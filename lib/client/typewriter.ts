@@ -1,5 +1,6 @@
 // 기록에 쓰는 타자기 (12/21 태오): 기록 탭에 처음 들어오면 책장에서 타자기를 하나 고르고, 그 타자기로 기록한다.
-// 타자기 제공이 Feelm의 수익 모델이다(광고 없음). 지금은 열두 종류(책장 둘)이고 모두 그냥 고를 수 있다.
+// 타자기 제공이 Feelm의 수익 모델이다(광고 없음). 지금은 열두 종류(책장 둘)다.
+// 잠금(12/21 태오): 기본 타자기와 첫 책장 맨 윗줄 두 대만 무료이고, 나머지는 잠겨 있다(살펴보기는 되지만 그걸로 쓰지는 못한다).
 // 고른 타자기도 기록처럼 이 기기의 저장소에만 둔다.
 // 그림과 소리는 id와 같은 이름으로 둔다: public/images/typewriters/<id>.webp, <id>_platen.webp, public/sounds/typewriters/<id>/
 export const TYPEWRITER_KEY = "feelm:typewriter";
@@ -91,6 +92,15 @@ export type TypewriterId = (typeof TYPEWRITERS)[number]["id"];
 /** 아직 고르지 않았을 때 보여 주는 타자기(처음 등장 화면) */
 export const FIRST_TYPEWRITER: TypewriterId = "feelm_original";
 
+/** 무료 타자기: 책장 위의 기본 타자기와 첫 책장 맨 윗줄 두 칸(12/21 태오). 나머지는 잠겨 있다 */
+export const FREE_TYPEWRITERS: readonly TypewriterId[] = [
+  "feelm_original",
+  "type02_streamlined",
+  "type04_curved",
+];
+export const isTypewriterLocked = (id: TypewriterId) =>
+  !FREE_TYPEWRITERS.includes(id);
+
 export const typewriterImage = (id: TypewriterId) =>
   `/images/typewriters/${id}.webp`;
 
@@ -128,7 +138,9 @@ export const typewriterSound = (id: TypewriterId | null) =>
 export function loadTypewriter(): TypewriterId | null {
   try {
     const v = window.localStorage.getItem(TYPEWRITER_KEY);
-    return TYPEWRITERS.some((t) => t.id === v) ? (v as TypewriterId) : null;
+    if (!TYPEWRITERS.some((t) => t.id === v)) return null;
+    // 잠기기 전에 고른 타자기가 지금 잠겨 있으면 고르지 않은 것으로 본다(기본 타자기 앞에서 다시 시작)
+    return isTypewriterLocked(v as TypewriterId) ? null : (v as TypewriterId);
   } catch {
     return null;
   }

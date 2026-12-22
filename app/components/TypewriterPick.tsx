@@ -8,6 +8,9 @@ import {
   type CSSProperties,
 } from "react";
 import { copy } from "@/content/copy";
+import TypewriterCta from "./TypewriterCta";
+import { track } from "@/lib/client/analytics";
+import { haptic } from "@/lib/client/haptic";
 import { loadTypeSoundOn, playTypeSound } from "@/lib/client/typeSound";
 import TypewriterModel from "./TypewriterModel";
 import {
@@ -20,8 +23,10 @@ import {
   typewriterPlate,
   typewriterSound,
   typewriterTurn,
+  isTypewriterLocked,
   type TypewriterId,
 } from "@/lib/client/typewriter";
+import { Lock } from "lucide-react";
 
 // 타자기 고르기 (12/21 태오). 가게 진열장에서 물건을 고르는 흐름을 따른다:
 // ① 들어서면 멀리서 책장이 보이고 카메라가 다가간다(버튼 없이 바로. 처음 들어올 때만, 누르면 바로 끝난다)
@@ -89,6 +94,15 @@ export default function TypewriterPick({
   const stage = useRef<HTMLDivElement>(null);
   const scene = useRef<HTMLDivElement>(null);
   const img = useRef<HTMLImageElement>(null);
+
+  // 측정: 어떤 타자기를 꺼내 살펴보는지(그림 책장)
+  useEffect(() => {
+    if (zoom)
+      track("typewriter_view", {
+        typewriter: chosen,
+        locked: isTypewriterLocked(chosen),
+      });
+  }, [zoom, chosen]);
 
   useEffect(() => {
     // 이미 받아 둔 그림은 load가 다시 오지 않는다
@@ -170,6 +184,7 @@ export default function TypewriterPick({
   const tryIt = (id: TypewriterId) => {
     setTaps((n) => n + 1);
     if (loadTypeSoundOn()) playTypeSound(typewriterSound(id), "key");
+    haptic("tick");
   };
 
   return (
@@ -183,6 +198,7 @@ export default function TypewriterPick({
         className={`tp-title tp-shelf-title ${start === "intro" ? "tp-typed" : ""}`}
       >
         {panning ? j.introTitle : j.shelfTitle}
+        {panning && <span className="tp-sub">{j.introNote}</span>}
       </h3>
       {/* 타자기 밖을 누르면 책장으로 물러난다 */}
       <div
@@ -264,7 +280,13 @@ export default function TypewriterPick({
                   if (zoom) back();
                   else zoomTo(t.id, e.currentTarget);
                 }}
-              />
+              >
+                {isTypewriterLocked(t.id) && (
+                  <span className="tp-spot-lock" aria-hidden>
+                    <Lock size={12} strokeWidth={2.4} />
+                  </span>
+                )}
+              </button>
             );
           })}
         </div>
@@ -346,13 +368,11 @@ export default function TypewriterPick({
           <p className="tp-chosen" aria-live="polite">
             {j.typewriters[chosen]}
           </p>
-          <button
-            type="button"
-            className="tp-cta home-press"
-            onClick={() => leave(() => onPick(chosen))}
-          >
-            {j.pick}
-          </button>
+          <TypewriterCta
+            key={chosen}
+            id={chosen}
+            onPick={() => leave(() => onPick(chosen))}
+          />
         </div>
       )}
     </div>

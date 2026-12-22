@@ -92,18 +92,27 @@ test.describe("기록", () => {
     await expect(jr.locator(".tp-chosen")).toHaveText(
       j.typewriters.type11_index_dial,
     );
-    await jr.getByRole("button", { name: j.pick }).click();
-    await expect(jr.getByRole("textbox", { name: j.after })).toBeVisible({
-      timeout: 30_000,
-    });
+    // 두 번째 책장의 타자기는 잠겨 있다(12/21): 살펴보기는 되지만 고르는 버튼 대신 잠금 버튼이 나온다
+    await expect(jr.getByRole("button", { name: j.pick })).toHaveCount(0);
+    const lock = jr.getByRole("button", { name: j.locked });
+    await expect(jr.getByText(j.lockedHint)).toBeVisible();
+    await lock.click();
+    await expect(jr.getByText(j.lockedAsked)).toBeVisible();
     expect(
       await page.evaluate(() => localStorage.getItem("feelm:typewriter")),
-    ).toBe("type11_index_dial");
-    // 다시 들어오면 쓰던 타자기가 있는 책장(두 번째)에서 시작한다
-    await page.getByRole("button", { name: j.tabHome, exact: true }).click();
+    ).toBeNull();
+  });
+
+  test("잠기기 전에 고른 타자기가 지금 잠겨 있으면 기본 타자기 앞에서 다시 시작한다", async ({
+    page,
+  }) => {
+    await mockApi(page);
+    await page.addInitScript(() =>
+      localStorage.setItem("feelm:typewriter", "type11_index_dial"),
+    );
+    await page.goto("/");
     await page.getByRole("button", { name: j.tabJournal, exact: true }).click();
-    await toShelf(page, "type11_index_dial"); // 쓰던 타자기 앞에 먼저 선다
-    await expect(shelf.getByRole("button")).toHaveCount(5);
+    await toShelf(page, FIRST_TYPEWRITER);
   });
 
   test("처음 들어오면 카메라가 책장을 지나 기본 타자기 앞에 서고, 물러나 다른 타자기를 고르면 오늘 종이에 바로 쓴다", async ({
@@ -132,14 +141,14 @@ test.describe("기록", () => {
     await expect(shelf.getByRole("button")).toHaveCount(8); // 기본 타자기와 칸의 여섯 종류, 포스터 서랍
     // 타자기를 누르면 그 앞으로 다가가 살펴본다(바로 넘어가지 않는다). 다가간 타자기는 눌러 볼 수 있다
     await shelf
-      .getByRole("button", { name: j.typewriters.type05_antique })
+      .getByRole("button", { name: j.typewriters.type02_streamlined })
       .click();
     await expect(jr.locator(".tp-chosen")).toHaveText(
-      j.typewriters.type05_antique,
+      j.typewriters.type02_streamlined,
     );
     // 3D 타자기가 정면으로 서고, 위아래와 양옆으로 돌려 볼 수 있다(화살표와 끌기)
     const model = jr.getByRole("button", {
-      name: j.tryIt(j.typewriters.type05_antique),
+      name: j.tryIt(j.typewriters.type02_streamlined),
     });
     await expect(model).toHaveAttribute("data-ready", "true");
     await expect(model).toHaveAttribute("data-yaw", "0");
@@ -173,26 +182,27 @@ test.describe("기록", () => {
     await expect(jr.locator(".tp-chosen")).toHaveCount(0);
     await expect(jr.getByText(j.shelfTitle)).toBeVisible({ timeout: 30_000 }); // 3D 장면을 받아 올 때까지
     await shelf
-      .getByRole("button", { name: j.typewriters.type05_antique })
+      .getByRole("button", { name: j.typewriters.type02_streamlined })
       .click();
     // 고르는 버튼은 하나뿐이다
     await jr.getByRole("button", { name: j.pick }).click();
     // 나가는 모션(0.18초)이 끝난 뒤에 저장된다
     await expect
       .poll(() => page.evaluate(() => localStorage.getItem("feelm:typewriter")))
-      .toBe("type05_antique");
+      .toBe("type02_streamlined");
 
     // 추천을 받지 않은 날에도 오늘 종이가 있고, 바로 칠 수 있다
     const box = jr.getByRole("textbox", { name: j.after });
     await expect(box).toBeFocused();
     // 종이는 고른 타자기의 플래튼이 물고 있다(그림이 실제로 받아져 그려진다)
     const platen = jr.locator(".ts-platen-img");
-    await expect(platen).toHaveAttribute("src", /type05_antique_platen/);
+    await expect(platen).toHaveAttribute("src", /type02_streamlined_platen/);
     await expect
       .poll(() => platen.evaluate((e: HTMLImageElement) => e.naturalWidth))
       .toBeGreaterThan(0);
     // 여러 줄을 써도 지금 치는 줄은 플래튼 바로 위에 온전히 보인다(앞줄이 위로 올라간다)
-    await box.fill("가나다라마바사 ".repeat(14));
+    // 쓰는 자리가 여덟 줄쯤으로 넓어져서(12/22) 그보다 길게 써야 넘친다. 기록은 300자까지다
+    await box.fill("가나다라마바사 ".repeat(37));
     await expect
       .poll(() =>
         jr.locator(".ts-lines").evaluate((lines) => {
@@ -251,7 +261,7 @@ test.describe("기록", () => {
     // 홈에 다녀와 다시 들어와도 책장부터 나온다. 쓰던 타자기를 다시 집으면 기록으로 간다
     await page.getByRole("button", { name: j.tabHome, exact: true }).click();
     await expect(page.locator(".jr")).toHaveCount(0);
-    await enter(page, "type05_antique");
+    await enter(page, "type02_streamlined");
     await expect(jr.getByText("오늘은 그냥 걸었다")).toBeVisible();
     await jr.getByRole("button", { name: j.change }).click();
     await expect(jr.getByText(j.shelfTitle)).toBeVisible({ timeout: 30_000 }); // 3D 장면을 받아 올 때까지
@@ -348,8 +358,11 @@ test.describe("기록", () => {
     const vp = page.viewportSize()!;
     await expect(async () => {
       const box = (await page.locator(".jr-on").boundingBox())!;
-      expect(box.x).toBeGreaterThanOrEqual(8);
-      expect(box.x + box.width).toBeLessThanOrEqual(vp.width - 8);
+      // 폰에서는 종이가 화면 폭을 꽉 채우고(12/22 태오), 넓은 화면에서는 양옆에 여백이 있다
+      const edge = vp.width <= 640 ? 0 : 8;
+      expect(box.x).toBeGreaterThanOrEqual(edge);
+      expect(box.x + box.width).toBeLessThanOrEqual(vp.width - edge);
+      if (edge === 0) expect(box.width).toBeGreaterThanOrEqual(vp.width - 1);
       expect(box.y + box.height).toBeLessThanOrEqual(vp.height);
     }).toPass({ timeout: 5000 });
   });

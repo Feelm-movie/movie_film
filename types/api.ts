@@ -303,7 +303,17 @@ export const GA_EVENTS = [
   'journal_seen',      // 기록 종이에서 "봤어요"를 눌러 서랍에 넣음. movie_id
   'journal_poster_remove', // 서랍 포스터를 꾹 눌러 위로 밀어 뺌. 같이 보내는 값 없음
   'journal_find_movie', // 본 영화가 없는 장에서 "영화 추천받기"를 눌러 홈으로 감. 같이 보내는 값 없음
-  'journal_write',     // 종이에 글을 찍음. has_movie(그날 추천받은 영화가 있는 장인지). 글 내용과 길이는 보내지 않는다
+  'journal_write',     // 종이에 글을 찍음. has_movie(그날 추천받은 영화가 있는 장인지)·typewriter(쓴 타자기). 글 내용과 길이는 보내지 않는다
+  // 온보딩 (12/21): 세 장면 중 어디까지 보고 어디서 건너뛰는지 본다
+  'onboarding_view',   // 장면이 보임. step(1~3)
+  'onboarding_chip',   // 장면에서 예시 칩을 누름. step·chip_index(몇 번째 칩인지, 0부터). 칩 문구는 우리가 쓴 것이라 index만 보낸다
+  'onboarding_skip',   // 건너뛰기. step(건너뛴 장면)
+  'onboarding_done',   // 마지막 장면의 버튼으로 끝냄
+  // 3D 책장 (12/21): 기기별로 얼마나 걸리고 얼마나 실패하는지 본다(지원 기기 기준을 정하는 근거)
+  'shelf_load',        // ok(true|false)·ms(기록 탭을 눌러 3D가 보이기까지)·gpu(그래픽 칩 이름, 100자까지)·dpr
+  // 타자기와 잠금 (12/21): 어떤 타자기를 살펴보고, 잠긴 타자기 중 무엇을 열고 싶어 하는지 본다(수익 판단의 근거)
+  'typewriter_view',   // 타자기를 꺼내 살펴봄. typewriter·locked
+  'typewriter_unlock_tap', // 잠긴 타자기의 버튼을 누름. typewriter
   // crisis_shown은 일부러 뺌: 위기 안내는 GA로 보내지 않고 서버가 날짜별 횟수만 센다 (설계 문서 1.10.2)
 ] as const;
 export type GaEvent = (typeof GA_EVENTS)[number];

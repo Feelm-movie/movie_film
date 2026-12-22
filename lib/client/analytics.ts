@@ -14,7 +14,7 @@ declare global {
 }
 
 // GA 측정 ID. 사이트 코드에 들어가는 공개 값이다 (측정 계획서 1번)
-export const GA_ID = "G-F2W9KPMLXT";
+export const GA_ID = "G-5313YGF4BB";
 
 // 모든 이벤트에 붙는 버전 값. Vercel 환경변수로 넣는다 (첫 배포부터 v1, 측정 계획서 2-1)
 // 환경변수가 빠졌거나 비어 있어도 v1로 나간다. v0는 쓰지 않는 값이라 기본값으로 두지 않는다 (개발 가이드 6절)

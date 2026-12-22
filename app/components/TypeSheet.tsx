@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { ArrowRight } from "lucide-react";
+import { haptic } from "@/lib/client/haptic";
 import { paperDate } from "@/lib/client/journal";
 import { todayKey } from "@/lib/client/today";
 import "./typesheet.css";
@@ -66,6 +67,9 @@ export default function TypeSheet({
   const peekRef = useRef(0);
   shiftRef.current = shift;
   peekRef.current = peek;
+  // 손으로 감는 동안(free)은 손을 그대로 따라오고, 놓으면(settle) 줄에 맞춰 부드럽게 선다
+  const [glide, setGlide] = useState<"" | "free" | "settle">("");
+  const halt = useRef(() => {});
   const room = useRef({ lh: 28, max: 0 }); // 한 줄 높이, 되감을 수 있는 가장 큰 거리
   const form = useRef<HTMLFormElement>(null);
   // 커서 자리. 입력창 밖에 있을 때는 글 끝에 선다
@@ -96,31 +100,150 @@ export default function TypeSheet({
       const lines = Math.max(1, Math.round(p.offsetHeight / LH));
       setShift(Math.max(0, lines - 1 - line) * LH);
       room.current = { lh: LH, max: (lines - 1) * LH };
+      halt.current(); // 글을 치거나 커서를 옮기면 감던 종이가 멈추고 커서 줄로 돌아온다
+      peekRef.current = 0;
       setPeek(0);
+      setGlide("");
     };
     place();
     window.addEventListener("resize", place);
     return () => window.removeEventListener("resize", place);
   }, [value, at]);
 
+  // 종이 감기 (12/22 태오): 폰에서는 손가락으로 끌어 앞뒤 줄을 보고, 손을 떼면 그 속도로 미끄러지다 서서히 멈춘다.
+  // 끝에 닿으면 고무줄처럼 조금 늘어났다 돌아오고, 멈출 때는 줄에 맞춰 선다(플래튼이 줄 단위로 감기는 느낌).
+  // 휠과 트랙패드는 굴린 만큼 움직인다. 더 볼 줄이 없는 쪽으로 밀면 기록 종이가 대신 굴러간다
   useEffect(() => {
     const el = form.current;
     if (!el) return;
+    const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    let raf = 0;
+    let idle = 0;
+    let lastLine = 0;
+    const total = () => shiftRef.current + peekRef.current;
+    const put = (t: number) => {
+      peekRef.current = t - shiftRef.current;
+      setPeek(peekRef.current);
+      const line = Math.round(t / room.current.lh);
+      if (line !== lastLine) {
+        lastLine = line;
+        haptic("tick", { typing: true }); // 줄이 넘어갈 때마다 노브가 딸깍
+      }
+    };
+    const stop = () => {
+      cancelAnimationFrame(raf);
+      window.clearTimeout(idle);
+      raf = 0;
+    };
+    const settle = () => {
+      stop();
+      const { lh, max } = room.current;
+      setGlide("settle");
+      put(Math.min(max, Math.max(0, Math.round(total() / lh) * lh)));
+    };
+    const fling = (v0: number) => {
+      let v = v0; // px/ms
+      let last = performance.now();
+      const tick = (now: number) => {
+        const dt = Math.min(32, now - last);
+        last = now;
+        const { max } = room.current;
+        const t = total() + v * dt;
+        const out = t < 0 || t > max;
+        v *= Math.exp(-dt / (out ? 60 : 325)); // 끝을 넘으면 금방 힘이 빠진다
+        put(t);
+        if (Math.abs(v) < 0.02) return settle();
+        raf = requestAnimationFrame(tick);
+      };
+      raf = requestAnimationFrame(tick);
+    };
+
     const onWheel = (e: WheelEvent) => {
       if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
       const { lh, max } = room.current;
       if (max <= 0) return; // 한 줄뿐이면 종이가 굴러간다
-      const step = (e.deltaY > 0 ? -1 : 1) * lh; // 아래로 굴리면 뒷줄, 위로 굴리면 앞줄
-      const base = shiftRef.current;
-      const p = peekRef.current;
-      const next = Math.min(max, Math.max(0, base + p + step)) - base;
-      if (next === p) return; // 더 볼 줄이 없으면 종이가 굴러간다
+      const d = e.deltaMode === 1 ? e.deltaY * lh : e.deltaY;
+      const next = Math.min(max, Math.max(0, total() - d)); // 아래로 굴리면 뒷줄, 위로 굴리면 앞줄
+      if (next === total()) return; // 더 볼 줄이 없으면 종이가 굴러간다
       e.preventDefault();
-      peekRef.current = next;
-      setPeek(next);
+      stop();
+      setGlide("free");
+      put(next);
+      idle = window.setTimeout(settle, 140);
+    };
+
+    let touch: {
+      y: number;
+      x: number;
+      t0: number;
+      on: boolean | null;
+      marks: [number, number][];
+    } | null = null;
+    const onStart = (e: TouchEvent) => {
+      if (e.touches.length !== 1) return;
+      const moving = raf !== 0;
+      stop();
+      touch = {
+        y: e.touches[0].clientY,
+        x: e.touches[0].clientX,
+        t0: total(),
+        on: moving ? true : null, // 미끄러지던 종이를 잡으면 바로 붙든다
+        marks: [],
+      };
+    };
+    const onMove = (e: TouchEvent) => {
+      if (!touch) return;
+      const dy = e.touches[0].clientY - touch.y;
+      const dx = e.touches[0].clientX - touch.x;
+      const { max } = room.current;
+      if (touch.on === null) {
+        if (Math.abs(dy) < 6 && Math.abs(dx) < 6) return;
+        // 옆으로 미는 손짓, 한 줄뿐인 글, 더 볼 줄이 없는 쪽은 기록 종이에 맡긴다
+        const room2 = dy > 0 ? touch.t0 < max : touch.t0 > 0;
+        touch.on = Math.abs(dy) > Math.abs(dx) && max > 0 && room2;
+        if (touch.on) setGlide("free");
+      }
+      if (!touch.on) return;
+      if (e.cancelable) e.preventDefault();
+      let t = touch.t0 + dy;
+      if (t < 0)
+        t *= 0.35; // 끝을 넘으면 고무줄처럼 덜 따라온다
+      else if (t > max) t = max + (t - max) * 0.35;
+      put(t);
+      touch.marks.push([performance.now(), t]);
+      if (touch.marks.length > 6) touch.marks.shift();
+    };
+    const onEnd = () => {
+      const g = touch;
+      touch = null;
+      if (!g?.on) return;
+      const m = g.marks;
+      const now = performance.now();
+      const first = m.find(([at]) => now - at < 100);
+      const lastM = m[m.length - 1];
+      const v =
+        first && lastM && lastM[0] > first[0]
+          ? (lastM[1] - first[1]) / (lastM[0] - first[0])
+          : 0;
+      const { max } = room.current;
+      const out = total() < 0 || total() > max;
+      if (calm || out || Math.abs(v) < 0.05) settle();
+      else fling(Math.max(-4, Math.min(4, v)));
     };
     el.addEventListener("wheel", onWheel, { passive: false });
-    return () => el.removeEventListener("wheel", onWheel);
+    el.addEventListener("touchstart", onStart, { passive: true });
+    el.addEventListener("touchmove", onMove, { passive: false });
+    el.addEventListener("touchend", onEnd);
+    el.addEventListener("touchcancel", onEnd);
+    halt.current = stop;
+    return () => {
+      stop();
+      el.removeEventListener("wheel", onWheel);
+      el.removeEventListener("touchstart", onStart);
+      el.removeEventListener("touchmove", onMove);
+      el.removeEventListener("touchend", onEnd);
+      el.removeEventListener("touchcancel", onEnd);
+    };
   }, []);
 
   // 보이지 않는 입력창을 눌렀을 때: 종이에 보이는 글자 가운데 누른 자리를 찾아 커서를 거기로 옮긴다
@@ -177,7 +300,7 @@ export default function TypeSheet({
         {/* 타자 줄: 마지막 줄이 레일 바로 위에 오고, 앞줄은 위로 밀려 올라가며 흐려진다 */}
         <div className="ts-lines" aria-hidden>
           <p
-            className="ts-text"
+            className={`ts-text ${glide ? `ts-${glide}` : ""}`}
             style={{ transform: `translateY(${shift + peek}px)` }}
           >
             {value.slice(0, at)}

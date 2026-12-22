@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { ChevronLeft, ChevronRight, Volume2, VolumeX } from "lucide-react";
 import { copy } from "@/content/copy";
 import { track } from "@/lib/client/analytics";
+import { haptic } from "@/lib/client/haptic";
 import { sendComment } from "@/lib/client/api";
 import { COMMENT_MAX, COMMENT_MIN, type CommentMood } from "@/types/api";
 import {
@@ -79,7 +80,15 @@ export default function Journal({
     ? saved
     : [
         ...saved,
-        { day: today, mood: "", movie: null, after: null, note: "", at: 0 },
+        {
+          id: today,
+          day: today,
+          mood: "",
+          movie: null,
+          after: null,
+          note: "",
+          at: 0,
+        },
       ];
   const [drawer, setDrawer] = useState<DrawerMovie[]>(() => loadDrawer());
   const [typewriter, setTypewriter] = useState<TypewriterId | null>(() =>
@@ -94,6 +103,7 @@ export default function Journal({
     track("journal_open", {
       first_visit: loadTypewriter() === null,
       page_count: loadJournal().length,
+      typewriter: loadTypewriter() ?? "none",
     });
     const leave = () => {
       const dwell = Math.round((Date.now() - t0) / 1000);
@@ -150,7 +160,7 @@ export default function Journal({
     setShareNote("");
     // 기록에서 가져오지 않는다. 빈 칸에서 영화 이야기만 새로 적는다
     setSharing({
-      day: p.day,
+      day: p.id,
       text: "",
       mood: p.after,
       busy: false,
@@ -193,22 +203,27 @@ export default function Journal({
   // 3D를 그릴 수 없는 기기에서는 그림으로 된 책장을 쓴다
   const [no3d, setNo3d] = useState(false);
   // 기록에 들어올 때마다 책장부터 본다: 타자기를 꺼내 들어야 쓰기가 시작된다(이미 고른 사람도 같다. 쓰던 타자기를 다시 집거나 다른 것으로 바꾼다)
-  const todayEmpty = !saved.find((p) => p.day === today)?.note;
+  // 열자마자 쓸 장: 맨 뒤(가장 최근) 장이 오늘 것이고 글이 비어 있을 때. 방금 보기로 한 영화의 새 장도 여기에 든다
+  const lastPage = pages[pages.length - 1];
+  const todayEmpty = lastPage.day === today && !lastPage.note;
   const [closing, setClosing] = useState(false);
   const [active, setActive] = useState(Math.max(0, pages.length - 1));
   // 쓰는 중인 날짜. 타자기를 이미 골랐고 오늘 글이 비어 있으면 열자마자 오늘 종이에 친다
   const [writing, setWriting] = useState<string | null>(() =>
-    loadTypewriter() && todayEmpty ? today : null,
+    loadTypewriter() && todayEmpty ? lastPage.id : null,
   );
   const [draft, setDraft] = useState("");
   // 타자 소리: 고른 타자기의 소리 세트로 친다. 끄면 이 기기에 기억한다
   const [soundOn, setSoundOn] = useState(() => loadTypeSoundOn());
   const soundSet = typewriterSound(typewriter);
   const type = (next: string) => {
-    if (soundOn) {
-      const kind = typeSoundFor(draft, next, NOTE_MAX);
-      if (kind) playTypeSound(soundSet, kind);
-    }
+    const kind = typeSoundFor(draft, next, NOTE_MAX);
+    if (soundOn && kind) playTypeSound(soundSet, kind);
+    // 글자마다 짧게, 줄바꿈과 끝 종은 조금 길게 손에 남긴다(모바일)
+    if (kind)
+      haptic(kind === "return" || kind === "bell" ? "confirm" : "tick", {
+        typing: true,
+      });
     setDraft(next);
   };
   const [typedAt, setTypedAt] = useState<Record<string, number>>({}); // 날짜별로 다시 찍을 때 key를 바꾼다
@@ -262,16 +277,20 @@ export default function Journal({
   };
 
   const startWrite = (p: JournalPage) => {
-    setWriting(p.day);
+    setWriting(p.id);
     setDraft(p.note);
   };
   const stamp = (p: JournalPage) => {
     if (soundOn) playTypeSound(soundSet, "return");
-    setPages(writeNote(p.day, draft));
+    haptic("success");
+    setPages(writeNote(p.id, draft));
     keepJournal();
-    track("journal_write", { has_movie: p.movie !== null });
+    track("journal_write", {
+      has_movie: p.movie !== null,
+      typewriter: typewriter ?? FIRST_TYPEWRITER,
+    });
     visit.current.wrote = true;
-    setTypedAt((t) => ({ ...t, [p.day]: Date.now() }));
+    setTypedAt((t) => ({ ...t, [p.id]: Date.now() }));
     setWriting(null);
   };
 
@@ -376,7 +395,7 @@ export default function Journal({
               if (soundOn) prepareTypeSound(typewriterSound(id));
               setStage("write");
               if (todayEmpty) {
-                setWriting(today);
+                setWriting(lastPage.id);
                 setDraft("");
               }
             }}
@@ -402,7 +421,7 @@ export default function Journal({
               if (soundOn) prepareTypeSound(typewriterSound(id));
               setStage("write");
               if (todayEmpty) {
-                setWriting(today);
+                setWriting(lastPage.id);
                 setDraft("");
               }
             }}
@@ -420,7 +439,7 @@ export default function Journal({
             {pages.map((p, i) => {
               return (
                 <section
-                  key={p.day}
+                  key={p.id}
                   className="jr-slot"
                   aria-label={paperDate(p.day)}
                 >
@@ -492,6 +511,7 @@ export default function Journal({
                                       ? removeFromDrawer(m.id)
                                       : addToDrawer(m),
                                   );
+                                  haptic("tap");
                                   if (!on)
                                     track("journal_seen", { movie_id: m.id });
                                 }}
@@ -517,6 +537,7 @@ export default function Journal({
                             type="button"
                             className="jr-seen home-press"
                             onClick={() => {
+                              haptic("tap");
                               track("journal_find_movie");
                               close();
                             }}
@@ -532,7 +553,7 @@ export default function Journal({
                         <p className="jr-label jr-type" style={line(4)}>
                           {j.after}
                         </p>
-                        {writing === p.day ? (
+                        {writing === p.id ? (
                           <div className="jr-write">
                             {/* 감상은 종이 위에서 타자로 친다: 레일 위의 캡슐이 글자를 따라 움직인다 (TypeSheet) */}
                             <TypeSheet
@@ -565,7 +586,7 @@ export default function Journal({
                           </div>
                         ) : (
                           <div
-                            key={typedAt[p.day] ?? 0}
+                            key={typedAt[p.id] ?? 0}
                             className="jr-type"
                             style={line(5)}
                           >
@@ -590,7 +611,7 @@ export default function Journal({
                                   <p className="jr-shared" role="status">
                                     {shareNote || j.shared}
                                   </p>
-                                ) : sharing?.day !== p.day ? (
+                                ) : sharing?.day !== p.id ? (
                                   <button
                                     type="button"
                                     className="jr-link home-press"
@@ -698,53 +719,63 @@ export default function Journal({
                         )}
                       </div>
                     }
+                    {i === active && (
+                      <div className="jr-paper-foot">
+                        <footer className="jr-foot">
+                          <button
+                            type="button"
+                            className="jr-arrow home-press"
+                            aria-label={j.prev}
+                            onClick={() => go(-1)}
+                            disabled={active <= 0}
+                          >
+                            <ChevronLeft size={22} />
+                          </button>
+                          <p className="jr-privacy">
+                            {j.privacy}
+                            <br />
+                            {copy.result.tmdbNotice}
+                          </p>
+                          <button
+                            type="button"
+                            className="jr-arrow home-press"
+                            aria-label={j.next}
+                            onClick={() => go(1)}
+                            disabled={active >= pages.length - 1}
+                          >
+                            <ChevronRight size={22} />
+                          </button>
+                        </footer>
+                        <p className="jr-keep-note">{j.backupNote}</p>
+                        <div className="jr-backup">
+                          <button
+                            type="button"
+                            className="jr-backup-btn home-press"
+                            onClick={exportFile}
+                            disabled={saved.length === 0}
+                          >
+                            {j.exportFile}
+                          </button>
+                          <button
+                            type="button"
+                            className="jr-backup-btn home-press"
+                            onClick={() => picker.current?.click()}
+                          >
+                            {j.importFile}
+                          </button>
+                        </div>
+                        <p className="jr-backup-note" role="status">
+                          {backup}
+                        </p>
+                      </div>
+                    )}
                   </article>
                 </section>
               );
             })}
           </div>
 
-          <footer className="jr-foot">
-            <button
-              type="button"
-              className="jr-arrow home-press"
-              aria-label={j.prev}
-              onClick={() => go(-1)}
-              disabled={active <= 0}
-            >
-              <ChevronLeft size={22} />
-            </button>
-            <p className="jr-privacy">
-              {j.privacy}
-              <br />
-              {copy.result.tmdbNotice}
-            </p>
-            <button
-              type="button"
-              className="jr-arrow home-press"
-              aria-label={j.next}
-              onClick={() => go(1)}
-              disabled={active >= pages.length - 1}
-            >
-              <ChevronRight size={22} />
-            </button>
-          </footer>
-          <div className="jr-backup">
-            <button
-              type="button"
-              className="jr-backup-btn home-press"
-              onClick={exportFile}
-              disabled={saved.length === 0}
-            >
-              {j.exportFile}
-            </button>
-            <button
-              type="button"
-              className="jr-backup-btn home-press"
-              onClick={() => picker.current?.click()}
-            >
-              {j.importFile}
-            </button>
+          <div className="sr-only">
             <input
               ref={picker}
               type="file"
@@ -757,9 +788,6 @@ export default function Journal({
                 e.target.value = "";
               }}
             />
-            <p className="jr-backup-note" role="status">
-              {backup}
-            </p>
           </div>
         </>
       )}
