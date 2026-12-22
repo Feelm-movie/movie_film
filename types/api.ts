@@ -309,6 +309,7 @@ export const GA_EVENTS = [
   'onboarding_chip',   // 장면에서 예시 칩을 누름. step·chip_index(몇 번째 칩인지, 0부터). 칩 문구는 우리가 쓴 것이라 index만 보낸다
   'onboarding_skip',   // 건너뛰기. step(건너뛴 장면)
   'onboarding_done',   // 마지막 장면의 버튼으로 끝냄
+  'onboarding_profile', // 마지막 장면에서 나이대와 성별을 고르고 끝냄. age_group(10s~50plus)·gender(female·male·none). 같은 값을 사용자 속성으로도 붙인다
   // 3D 책장 (12/21): 기기별로 얼마나 걸리고 얼마나 실패하는지 본다(지원 기기 기준을 정하는 근거)
   'shelf_load',        // ok(true|false)·ms(기록 탭을 눌러 3D가 보이기까지)·gpu(그래픽 칩 이름, 100자까지)·dpr
   // 타자기와 잠금 (12/21): 어떤 타자기를 살펴보고, 잠긴 타자기 중 무엇을 열고 싶어 하는지 본다(수익 판단의 근거)

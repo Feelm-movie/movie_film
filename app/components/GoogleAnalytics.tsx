@@ -1,5 +1,14 @@
 import Script from "next/script";
-import { APP_VERSION, GA_ID, MY_OTT_KEY, OTT_TOTAL, TEAM_KEY } from "@/lib/client/analytics";
+import {
+  APP_VERSION,
+  GA_ID,
+  MY_OTT_KEY,
+  OTT_TOTAL,
+  TEAM_KEY,
+  PROFILE_KEY,
+  AGE_GROUPS,
+  GENDERS,
+} from "@/lib/client/analytics";
 
 // GA4 설치 (측정 계획서 1번). 측정 ID는 브라우저에 그대로 보이는 공개 값이다.
 // 실제 서비스 주소에서만 붙인다. 내 컴퓨터와 PR 미리보기 주소의 테스트 클릭이 실제 데이터에 섞이지 않게 하려는 것.
@@ -39,6 +48,12 @@ window.gtag = function () { window.dataLayer.push(arguments); };
   window.gtag("js", new Date());
   if (internal) window.gtag("set", { traffic_type: "internal" });
   if (myOtt) window.gtag("set", "user_properties", { my_ott: myOtt });
+  // 온보딩에서 고른 나이대와 성별: 정해 둔 값일 때만 붙인다
+  try {
+    var prof = JSON.parse(localStorage.getItem(${JSON.stringify(PROFILE_KEY)}) || "null");
+    if (prof && ${JSON.stringify(AGE_GROUPS)}.indexOf(prof.age_group) >= 0 && ${JSON.stringify(GENDERS)}.indexOf(prof.gender) >= 0)
+      window.gtag("set", "user_properties", { age_group: prof.age_group, gender: prof.gender });
+  } catch (e) {}
   window.gtag("config", id);
   window.dataLayer.push(function () { window[off] = false; });
   window.gtag("event", "page_view", { app_version: ${JSON.stringify(APP_VERSION)} });
@@ -54,7 +69,10 @@ export default function GoogleAnalytics() {
       <Script id="ga-init" strategy="afterInteractive">
         {init}
       </Script>
-      <Script src={`https://www.googletagmanager.com/gtag/js?id=${GA_ID}`} strategy="afterInteractive" />
+      <Script
+        src={`https://www.googletagmanager.com/gtag/js?id=${GA_ID}`}
+        strategy="afterInteractive"
+      />
     </>
   );
 }

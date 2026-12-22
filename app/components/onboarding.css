@@ -296,3 +296,28 @@ body.onb-active .orb:not(.onb .orb) { opacity: 0; }
   .onb-chosen .onb-keep { transform: none; }
 }
 .onb-s3 { touch-action: none; } /* 카드 밖에서 끌어도 기울기가 끊기지 않게 */
+
+/* 4장면: 나이대와 성별 고르기 (12/22). 고른 칸은 앰버 테두리와 옅은 앰버 바탕 */
+.onb-s4 .onb-title { margin-top: 4px; font-size: 20px; line-height: 30px; }
+.onb-s4-hint { white-space: pre-line; line-height: 1.6; }
+.onb-pick { width: 100%; max-width: 320px; margin-top: 20px; text-align: left; }
+.onb-pick-label { display: block; margin-bottom: 8px; font-size: 12px; color: var(--color-ink-muted); }
+.onb-pick-row { display: grid; gap: 6px; }
+.onb-pick-5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.onb-pick-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.onb-opt {
+  min-width: 0;
+  min-height: 46px;
+  border-radius: 14px;
+  border: 1px solid var(--color-line);
+  background: var(--color-surface);
+  font-size: 14px;
+  color: var(--color-ink);
+  cursor: pointer;
+  transition: border-color 0.16s ease-out, background-color 0.16s ease-out, color 0.16s ease-out;
+}
+.onb-opt-on { border-color: var(--color-amber); background: color-mix(in srgb, var(--color-amber) 16%, var(--color-surface)); color: var(--color-amber); font-weight: 600; }
+.onb-opt:focus-visible { outline: 2px solid var(--color-amber); outline-offset: 2px; }
+.onb-start:disabled { opacity: 0.35; cursor: default; }
+.onb-start:disabled:hover { background: var(--color-amber); }
+@media (prefers-reduced-motion: reduce) { .onb-opt { transition: none; } }

@@ -66,6 +66,32 @@ export function track(event: GaEvent, params: Params = {}) {
   }
 }
 
+// 온보딩에서 고른 나이대와 성별 (12/22 태오). 이 기기에만 저장하고, GA에는 사용자 속성으로 붙인다.
+// 이름, 연락처, 생년월일처럼 누구인지 알 수 있는 값은 받지 않는다
+export const PROFILE_KEY = "feelm:profile";
+export const AGE_GROUPS = ["10s", "20s", "30s", "40s", "50plus"] as const;
+export const GENDERS = ["female", "male", "none"] as const;
+export type AgeGroup = (typeof AGE_GROUPS)[number];
+export type Gender = (typeof GENDERS)[number];
+
+/** 나이대와 성별을 이 기기에 기억하고 GA 사용자 속성(age_group, gender)으로 붙인다 */
+export function setProfileProperty(age: AgeGroup, gender: Gender) {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(
+      PROFILE_KEY,
+      JSON.stringify({ age_group: age, gender }),
+    );
+  } catch {
+    // 저장소를 쓸 수 없어도 화면 동작은 막지 않는다
+  }
+  try {
+    window.gtag?.("set", "user_properties", { age_group: age, gender });
+  } catch {
+    // 실패해도 화면 동작은 막지 않는다
+  }
+}
+
 /**
  * GA 사용자 속성 my_ott: 이 사용자가 고른 OTT. OTT별로 지표를 나눠 보는 데 쓴다 (설계 문서 Tracking, 측정 계획서 7번).
  * 이벤트에 붙는 값이 아니라 사용자에게 붙는 값이라, 한 번 정하면 그 뒤의 모든 이벤트에 적용된다.
