@@ -1,0 +1,148 @@
+import { DEVICE_PATTERN } from "@/types/api";
+
+// 토스 앱인토스(미니앱) 안에서만 동작하는 것을 모아 둔 파일. 화면 코드는 토스 SDK를 직접 부르지 않고 여기 함수만 쓴다.
+// - SDK(@apps-in-toss/web-framework)는 토스용 빌드(npm run build:toss)에서만 불러온다.
+//   웹(Vercel) 빌드에서는 loadSdk의 조건이 false로 굳어서 import() 줄이 번들에서 통째로 빠진다.
+// - SDK를 못 불러오거나(토스 밖 브라우저, 오래된 토스 앱) 호출이 실패해도 화면은 웹과 똑같이 동작한다. 여기서는 오류를 밖으로 던지지 않는다.
+// - 쓰는 함수는 SDK 3.13.0 타입 정의 기준이다: graniteEvent, Screen.close, Device.openURL, User.getAnonymousKey
+
+/** 토스용 정적 빌드인지. next.config.ts가 빌드할 때 "toss" 또는 "web"으로 박아 넣는다 */
+export const isToss = process.env.NEXT_PUBLIC_FEELM_TARGET === "toss";
+
+/** GA4에 platform 값으로 붙이는 이름. 토스에서 온 이벤트와 웹에서 온 이벤트를 나눠 보려는 것 */
+export const platform: "toss" | "web" = isToss ? "toss" : "web";
+
+type Sdk = typeof import("@apps-in-toss/web-framework");
+
+let sdkLoading: Promise<Sdk | null> | null = null;
+
+/** 토스 SDK. 토스용 빌드가 아니거나 불러오지 못하면 null */
+function loadSdk(): Promise<Sdk | null> {
+  // ⚠️ 이 조건은 isToss 변수가 아니라 process.env를 직접 적어야 한다. 그래야 웹 빌드에서 import()가 번들에서 빠진다
+  if (process.env.NEXT_PUBLIC_FEELM_TARGET !== "toss") return Promise.resolve(null);
+  sdkLoading ??= import("@apps-in-toss/web-framework").catch(() => null);
+  return sdkLoading;
+}
+
+// ── 사용자 키 ──
+// 서버가 감정·추천 호출을 "기기당" 셀 때 쓰는 기기 키(lib/client/device.ts)를, 토스에서는 토스가 주는 익명 키로 만든다.
+// 토스 앱을 지웠다 깔거나 저장 공간이 지워져도 같은 사용자는 같은 키가 나온다(출시 체크리스트 "사용자 식별자 값을 확인하여 저장").
+// 토스가 준 값(hash)을 그대로 보내지 않고, SHA-256으로 줄인 64자 16진수만 우리 서버로 보낸다. 서버의 DEVICE_PATTERN에도 맞는다.
+// 키를 못 받으면(토스 앱 5.232.0 미만, 오류, 2초 초과) 지금처럼 브라우저가 만든 무작위 값을 쓴다.
+const KEY_WAIT_MS = 2000;
+let tossKey: string | null = null;
+let starting: Promise<void> | null = null;
+
+async function sha256Hex(text: string): Promise<string | null> {
+  try {
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+    return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+  } catch {
+    return null; // 보안 연결이 아니거나 오래된 WebView
+  }
+}
+
+async function fetchKey() {
+  const sdk = await loadSdk();
+  if (!sdk) return;
+  const res = await sdk.User.getAnonymousKey();
+  if (res?.type !== "HASH" || !res.hash) return;
+  const hex = await sha256Hex(`feelm:toss:${res.hash}`);
+  if (hex && DEVICE_PATTERN.test(hex)) tossKey = hex;
+}
+
+/**
+ * 앱이 열릴 때 한 번 부른다. SDK를 미리 불러오고 익명 키를 받아 둔다. 토스가 아니면 바로 끝난다.
+ * 여러 번 불러도 같은 Promise를 돌려주고, 최대 2초까지만 기다린다.
+ */
+export function initToss(): Promise<void> {
+  if (!isToss) return Promise.resolve();
+  starting ??= new Promise<void>((resolve) => {
+    const timer = setTimeout(resolve, KEY_WAIT_MS);
+    fetchKey()
+      .catch(() => {})
+      .finally(() => {
+        clearTimeout(timer);
+        resolve();
+      });
+  });
+  return starting;
+}
+
+/** 받아 둔 기기 키. 토스가 아니거나 아직 못 받았으면 null (lib/client/device.ts가 먼저 본다) */
+export function tossDeviceKey(): string | null {
+  return tossKey;
+}
+
+// ── 뒤로 가기 ──
+// 토스 내비게이션 바의 뒤로 가기 버튼과 안드로이드 기기 뒤로 가기는 둘 다 backEvent로 들어온다.
+// backEvent를 구독하면 토스의 기본 뒤로 가기가 막힌다(공식 문서 "이벤트 제어하기"). 그래서 앱이 직접 처리하고,
+// 처리할 것이 없는 첫 화면에서는 미니앱을 닫는다(출시 체크리스트 "최초 화면에서 뒤로가기를 누르면 미니앱이 종료돼요").
+
+/** 미니앱을 닫는다. 토스 밖이면 아무 일도 하지 않는다 */
+export async function closeToss() {
+  try {
+    await (await loadSdk())?.Screen.close();
+  } catch {
+    // 닫기에 실패해도 화면은 그대로 둔다. 토스 막대의 X 버튼으로 닫을 수 있다
+  }
+}
+
+/**
+ * 뒤로 가기 신호를 받는다. handler가 true를 돌려주면 앱이 처리한 것이고, false면 미니앱을 닫는다.
+ * 돌려주는 함수를 부르면 구독이 풀린다. 토스가 아니면 아무 일도 하지 않는다.
+ */
+export function onTossBack(handler: () => boolean): () => void {
+  if (!isToss) return () => {};
+  let cancelled = false;
+  let off: (() => void) | null = null;
+  void loadSdk().then((sdk) => {
+    if (!sdk || cancelled) return;
+    try {
+      off = sdk.graniteEvent.addEventListener("backEvent", {
+        onEvent: () => {
+          let handled = false;
+          try {
+            handled = handler();
+          } catch {
+            handled = false;
+          }
+          if (!handled) void closeToss();
+        },
+        onError: () => {},
+      });
+    } catch {
+      // 구독에 실패하면 토스의 기본 뒤로 가기가 그대로 동작한다
+    }
+  });
+  return () => {
+    cancelled = true;
+    off?.();
+    off = null;
+  };
+}
+
+// ── 바깥 링크 ──
+// OTT "보러 가기"처럼 사이트 밖으로 나가는 링크는 토스에서 openURL로 연다(공식 방법).
+// <a target="_blank">가 토스 WebView에서 열리는지는 문서에 없다. 링크의 href·target은 웹과 같게 두고 onClick에서 이 함수를 부른다:
+//   웹에서는 아무 일도 하지 않아서 브라우저가 평소처럼 새 탭으로 연다.
+
+const isWebUrl = (url: string) => /^https?:\/\//i.test(url);
+
+async function openInToss(url: string) {
+  try {
+    const sdk = await loadSdk();
+    if (!sdk) throw new Error("no sdk");
+    await sdk.Device.openURL(url);
+  } catch {
+    // SDK가 없거나 열기에 실패하면 새 창으로 대신 연다. 미니앱 화면 자체는 떠나지 않는다
+    window.open(url, "_blank", "noopener,noreferrer");
+  }
+}
+
+/** 링크의 onClick에서 부른다. 토스에서만 기본 동작(새 탭)을 막고 openURL로 연다. http(s) 주소만 연다 */
+export function openExternal(e: { preventDefault: () => void }, url: string) {
+  if (!isToss || !isWebUrl(url)) return;
+  e.preventDefault();
+  void openInToss(url);
+}

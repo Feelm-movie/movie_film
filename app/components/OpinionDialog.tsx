@@ -5,6 +5,7 @@ import { X } from "lucide-react";
 import { copy } from "@/content/copy";
 import { OPINION_FORM_URL } from "@/lib/client/links";
 import { OPINION_TEXT_MAX, sendOpinion } from "@/lib/client/opinion";
+import { openExternal } from "@/lib/client/toss";
 import "./home.css";
 
 // 만족도 5단계. 왼쪽이 1(아쉬웠어요), 오른쪽이 5(너무 좋았어요). 구글폼의 1~5 배율과 같은 순서다
@@ -111,7 +112,7 @@ export function OpinionFields({ onClose, titleId, handle, grab }: FieldsProps) {
           {state === "failed" && (
             <p role="alert" className="mt-3 text-center text-sm text-ink">
               {copy.opinion.failed}{" "}
-              <a href={OPINION_FORM_URL} target="_blank" rel="noopener noreferrer" className="underline underline-offset-4 hover:text-amber-soft">
+              <a href={OPINION_FORM_URL} target="_blank" rel="noopener noreferrer" onClick={(e) => openExternal(e, OPINION_FORM_URL)} className="underline underline-offset-4 hover:text-amber-soft">
                 {copy.opinion.openForm}
               </a>
             </p>

@@ -205,6 +205,10 @@ export default function Result({ result, hasMyOtt, onGo, onRetry, onFeedback, co
               아직 없으면 칸을 숨기지 않고 첫 한줄평 안내를 보여 준다. 서버가 칸을 안 주면(DB 오류·늦음) 칸 전체를 숨긴다 */}
           {m.comments && <Comments movieId={m.id} comments={m.comments} counts={m.comment_counts} onReport={onReport} />}
         </dl>
+        {/* AI 고지: 위의 말 걸기와 "고른 이유"는 AI가 쓴 글이다. 카드 바로 아래에 작게 늘 보여 준다 */}
+        <p data-testid="ai-notice" className="mt-2 px-1 text-[11px] leading-relaxed text-ink-muted">
+          {copy.result.aiNotice}
+        </p>
 
         {/* 고민했던 후보: 펼치면 후보마다 제목·뺀 이유와 함께 포스터·소개가 바로 보인다(하나씩 다시 눌러 펼치지 않는다, 태오 시안 11/30).
             더 끌리는 영화가 있으면 "이 영화로 볼게요"로 결과의 영화를 바꿀 수 있다. 볼 곳이 없는 후보는 버튼 대신 그 이유를 적는다.

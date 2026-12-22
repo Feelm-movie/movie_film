@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import {
   Fragment,
   useCallback,
@@ -58,6 +59,7 @@ import {
   type TodayMovie,
 } from "@/lib/client/today";
 import { tmdbImage } from "@/lib/client/tmdb";
+import { initToss, onTossBack, openExternal } from "@/lib/client/toss";
 import {
   REVIEW_ASKED_KEY,
   WATCHED_KEY,
@@ -446,6 +448,37 @@ export default function HomeShell() {
     warm();
     return () => window.clearTimeout(leaveTimer.current);
   }, []);
+
+  // 토스 미니앱(lib/client/toss.ts): 토스 SDK를 미리 불러오고 익명 키를 받아 둔다. 토스가 아니면 아무 일도 하지 않는다
+  useEffect(() => {
+    void initToss();
+  }, []);
+
+  // 토스 막대의 뒤로 가기 버튼과 안드로이드 기기 뒤로 가기를 브라우저의 뒤로 가기와 똑같이 처리한다.
+  // 토스는 backEvent를 구독하면 기본 뒤로 가기를 막으므로, 앱이 직접 한 단계씩 돌려보내고 첫 화면에서는 false를 돌려줘 미니앱을 닫게 한다.
+  // 구독은 한 번만 하고, 가장 최근 상태를 보는 함수를 ref에 갈아 끼운다(다시 구독하는 사이에 기본 뒤로 가기가 풀리지 않게)
+  const tossBack = useRef<() => boolean>(() => false);
+  useEffect(() => {
+    tossBack.current = () => {
+      // 위에 열린 시트·창이 있으면 그것부터 닫는다. 각 창이 Esc를 받았을 때와 같은 길(나가는 움직임 포함)로 닫힌다
+      const dialog = document.querySelector("dialog[open]");
+      if (dialog) {
+        dialog.dispatchEvent(new Event("cancel", { cancelable: true }));
+        return true;
+      }
+      if (journal) {
+        window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+        return true;
+      }
+      // 문장을 보낸 뒤 단계(방향 고르기·결과)에서는 방문 기록을 한 칸 되돌린다. 아래 popstate 처리가 화면을 맞춘다
+      if (historyDepth() > 0) {
+        window.history.back();
+        return true;
+      }
+      return false;
+    };
+  });
+  useEffect(() => onTossBack(() => tossBack.current()), []);
 
   // 화면을 바꿀 때: 지금 내용이 먼저 흐려지고(LEAVE_MS), 그다음 새 내용이 나타난다. 오브는 이 바깥에 있어서 끊기지 않고 이어진다
   const swap = useCallback((next: () => void) => {
@@ -1106,12 +1139,16 @@ export default function HomeShell() {
         {phase !== "result" && (
           <div
             className="relative mx-auto w-40 shrink-0 transition-[height,margin] duration-700 ease-(--home-ease-linger) motion-reduce:transition-none"
-            style={{ height: big ? 132 : 48, marginTop: big ? orbTop : 0 }}
+            // 세로가 짧은 폰에서는 오브 칸을 줄인다(home.css의 --home-orb-*). 입력창이 화면 안에 들어오게 하려는 것이다
+            style={{
+              height: big ? "var(--home-orb-box, 132px)" : 48,
+              marginTop: big ? (orbTop === 36 ? "var(--home-orb-top, 36px)" : orbTop) : 0,
+            }}
           >
             <div
               className="absolute left-1/2 top-1/2 transition-transform duration-700 ease-(--home-ease-linger) motion-reduce:transition-none"
               style={{
-                transform: `translate(-50%, -50%) scale(${big ? 1 : 0.34})`,
+                transform: `translate(-50%, -50%) scale(${big ? "var(--home-orb-scale, 1)" : 0.34})`,
               }}
             >
               <Orb size={112} state={orbState} />
@@ -1204,7 +1241,7 @@ export default function HomeShell() {
               {/* 웹: 높이가 넉넉하면 칩 아래 36px에 내 OTT 줄, 그 아래 28px에 입력창이 온다 (11/27 저녁 시안). 낮은 화면은 16px · 8px, 폰은 그대로다 */}
               {/* 질문 화면에서 막 넘어왔을 때만 이 묶음도 맨 마지막 차례로 떠오른다. 평소에는 가만히 있는다 */}
               <div
-                className={`mt-auto flex flex-col gap-2 px-4 pb-5 pt-6 lg:mt-(--home-gap-ott) lg:pt-0 ${entering ? "home-rise" : ""}`}
+                className={`home-dock mt-auto flex flex-col gap-2 px-4 pb-2 pt-6 lg:mt-(--home-gap-ott) lg:pt-0 ${entering ? "home-rise" : ""}`}
                 style={riseAt(3)}
               >
                 <div className="lg:mb-(--home-gap-input)">
@@ -1291,6 +1328,12 @@ export default function HomeShell() {
                     </p>
                   </div>
                 )}
+              </div>
+              {/* 안내 줄과 링크는 입력창 묶음 밖에 둔다(12/22). 세로가 짧은 폰에서 입력창 묶음만 화면 아래에 붙고, 이 줄들은 내리면 보인다 */}
+              <div
+                className={`flex flex-col gap-2 px-4 pb-5 ${entering ? "home-rise" : ""}`}
+                style={riseAt(3)}
+              >
                 {/* 개인정보 안내 (11/30 태오 시안): 한 줄에는 "내 글이 남나?"만 두고, 어디로 가는지는 ⓘ 말풍선에 둔다.
                     화면 아래쪽이라 말풍선은 위로 뜨고, 아이콘이 줄 끝에 있어 오른쪽에 맞춘다 */}
                 <p className="mt-1 flex items-center justify-center gap-1.5 text-center text-[11px] leading-relaxed text-ink-muted">
@@ -1301,6 +1344,15 @@ export default function HomeShell() {
                     side="top"
                     align="end"
                   />
+                </p>
+                {/* 처리방침과 약관으로 가는 길. 글자는 작게 두되 누르는 자리는 44px로 넓힌다 */}
+                <p className="-mt-2 flex items-center justify-center gap-4 text-[11px] text-ink-muted">
+                  <Link href="/privacy" className="inline-flex min-h-11 items-center underline underline-offset-4 hover:text-ink">
+                    {copy.input.legalPrivacy}
+                  </Link>
+                  <Link href="/terms" className="inline-flex min-h-11 items-center underline underline-offset-4 hover:text-ink">
+                    {copy.input.legalTerms}
+                  </Link>
                 </p>
               </div>
             </>
@@ -1537,7 +1589,10 @@ export default function HomeShell() {
                             href={m.go.url}
                             target="_blank"
                             rel="noopener noreferrer"
-                            onClick={() => goToday(m)}
+                            onClick={(e) => {
+                              goToday(m);
+                              openExternal(e, m.go?.url ?? ""); // 토스에서는 openURL로 연다. 웹에서는 링크의 새 탭 동작 그대로
+                            }}
                             className="home-press inline-flex min-h-11 shrink-0 items-center rounded-full border border-white/15 px-3.5 text-sm text-ink hover:border-amber/50 hover:text-amber-soft"
                           >
                             {copy.ott.names[m.go.id]}
