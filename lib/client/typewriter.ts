@@ -156,10 +156,11 @@ export function saveTypewriter(id: TypewriterId) {
 
 // 서랍("내가 본 영화")에 기본으로 꽂혀 있는 포스터(12/21 태오가 고른 다섯 편). 본 영화가 생기면 그 포스터가 앞에서부터 자리를 차지한다.
 // TMDB 포스터 경로다(data/local/movies.rag.json의 posterPath). 화면에서는 tmdbImage로 주소를 만든다
+// id는 TMDB 영화 번호다(같은 파일의 id). 뒤집은 포스터에서 "기록하러 가기"로 그 영화의 장을 만들 때 쓴다
 export const SHELF_FAVORITES = [
-  { poster: "/l8wvbQQIBV8LBHmx3Wx9xbE2kzt.jpg", title: "포레스트 검프" },
-  { poster: "/cCDyVPcCDChgZHXdRU1Xm8kqkZf.jpg", title: "제리 맥과이어" },
-  { poster: "/e8MB1d69fmzyonT6mz9iQs3rhw7.jpg", title: "배트맨 비긴즈" },
-  { poster: "/xQPgyZOBhaz1GdCQIPf5A5VeFzO.jpg", title: "다크 나이트" },
-  { poster: "/eq5P71YHwwaacEYKaQ72Wxy6BlT.jpg", title: "다크 나이트 라이즈" },
+  { poster: "/l8wvbQQIBV8LBHmx3Wx9xbE2kzt.jpg", title: "포레스트 검프", id: 13 },
+  { poster: "/cCDyVPcCDChgZHXdRU1Xm8kqkZf.jpg", title: "제리 맥과이어", id: 9390 },
+  { poster: "/e8MB1d69fmzyonT6mz9iQs3rhw7.jpg", title: "배트맨 비긴즈", id: 272 },
+  { poster: "/xQPgyZOBhaz1GdCQIPf5A5VeFzO.jpg", title: "다크 나이트", id: 155 },
+  { poster: "/eq5P71YHwwaacEYKaQ72Wxy6BlT.jpg", title: "다크 나이트 라이즈", id: 49026 },
 ] as const;
