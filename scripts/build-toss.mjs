@@ -9,6 +9,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, rmSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
+import { pathToFileURL } from "node:url";
 
 const ROOT = process.cwd();
 const require = createRequire(import.meta.url);
@@ -41,15 +42,21 @@ const aitPath = join(ROOT, `${appName}.ait`);
 rmSync(aitPath, { force: true }); // 예전 묶음이 남아 새것으로 착각하지 않게
 // bin 경로는 패키지가 밖으로 열어 둔 주소가 아니라서, 열어 둔 package.json 옆에서 찾는다
 const ait = join(dirname(require.resolve("@apps-in-toss/web-framework/package.json")), "bin", "ait.js");
-const bundled = spawnSync(process.execPath, [ait, "build"], { stdio: "inherit", env: process.env });
+// 윈도우에서는 번들 안 파일 이름에 역슬래시가 들어가므로, 이름을 만드는 path.relative()를 `/`로 돌려주게 끼워 넣는다(scripts/posix-relative.mjs)
+const preload = `--import=${pathToFileURL(join(ROOT, "scripts", "posix-relative.mjs")).href}`;
+const bundled = spawnSync(process.execPath, [ait, "build"], {
+  stdio: "inherit",
+  env: { ...process.env, NODE_OPTIONS: [process.env.NODE_OPTIONS, preload].filter(Boolean).join(" ") },
+});
 if (bundled.status !== 0 || !existsSync(aitPath)) {
   console.error(`\n.ait 묶기에 실패했어요 (종료 코드 ${bundled.status ?? "없음"}).`);
   process.exit(bundled.status || 1);
 }
 console.log(`\n${appName}.ait 만들었어요 (${(statSync(aitPath).size / 1024 / 1024).toFixed(1)}MB)`);
 
-// 윈도우에서 묶으면 번들 안 파일 이름에 역슬래시(\)가 들어간다(SDK 3.13.0 도구가 윈도우 경로를 그대로 씀).
-// 토스가 이를 고쳐 주는지는 문서에 없다. QR 테스트에서 화면이 하얗게 뜨면 이것부터 의심하고, 리눅스에서 묶는다
+// 번들 안 파일 이름에 역슬래시가 남으면 토스 앱에서 `/_next/...` 파일을 못 찾아 흰 화면이 된다. 남아 있으면 만든 파일을 지우고 멈춘다
 if (readFileSync(aitPath).includes(Buffer.from("sources/_next\\"))) {
-  console.warn("주의: 번들 안 파일 이름에 역슬래시가 있어요(윈도우에서 묶음). 토스 앱에서 흰 화면이 뜨면 리눅스나 맥에서 다시 묶어 주세요.");
+  rmSync(aitPath, { force: true });
+  console.error("\n번들 안 파일 이름에 역슬래시가 있어요. scripts/posix-relative.mjs가 적용되지 않았어요.");
+  process.exit(1);
 }
