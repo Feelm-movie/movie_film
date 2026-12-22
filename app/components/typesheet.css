@@ -126,6 +126,10 @@
 /* 기록 종이 안에서 쓸 때: 종이는 이미 있으므로 타자 줄과 레일만 그린다. 레일은 종이 양 끝까지 닿는다 */
 /* 기록에서는 쓰는 자리가 넉넉해야 한다 (12/22 태오): 화면 높이의 28%, 다섯 줄에서 아홉 줄까지 보인다 */
 .ts-bare { margin: 4px -22px 0; --ts-blank: 60px; --ts-lines: clamp(140px, 28svh, 252px); }
+/* 첫 줄은 제목 바로 아래에서 시작한다 (12/22 태오): 타자 줄 영역은 쓴 만큼만 자라고, 레일은 줄이 늘 때마다 한 줄씩 내려간다.
+   --ts-lines 높이에 닿으면 더 자라지 않고 앞줄이 위로 올라가며 흐려진다(.ts-over, TypeSheet.tsx) */
+.ts-bare .ts-lines { height: auto; min-height: 28px; max-height: var(--ts-lines); -webkit-mask-image: none; mask-image: none; }
+.ts-bare .ts-lines.ts-over { -webkit-mask-image: linear-gradient(to bottom, transparent 0, black 26px); mask-image: linear-gradient(to bottom, transparent 0, black 26px); }
 .ts-bare .ts-paper { background: none; box-shadow: none; border-radius: 0; }
 .ts-bare .ts-date { display: none; }
 .ts-bare .ts-bar { left: 0; right: 0; }

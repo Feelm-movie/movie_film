@@ -1131,16 +1131,15 @@ export default function HomeShell() {
       {journal && <Journal onClose={() => setJournal(false)} />}
       {/* 아래 탭 바 (12/21 태오): 홈과 결과 화면, 기록 화면에서 보인다. 추천을 받는 중에는 숨긴다.
           결과 화면에서 홈을 누르면 처음으로 돌아간다(폰에는 로고가 없어서 이것이 처음으로 가는 길이다) */}
-      {tabs && (
-        <TabBar
-          tab={journal ? "journal" : "home"}
-          onChange={(t) => {
-            if (t === "journal") return setJournal(true);
-            if (journal) return setJournal(false);
-            if (phase === "result") reset();
-          }}
-        />
-      )}
+      <TabBar
+        show={tabs}
+        tab={journal ? "journal" : "home"}
+        onChange={(t) => {
+          if (t === "journal") return setJournal(true);
+          if (journal) return setJournal(false);
+          if (phase === "result") reset();
+        }}
+      />
 
       {/* 헤더 높이만큼 위 여백을 두고 화면 맨 위부터 차지한다. 스크롤해 올라간 내용은 로고 아래에서 선으로 잘리지 않고 서서히 사라진다 */}
       <main
