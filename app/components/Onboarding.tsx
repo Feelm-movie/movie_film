@@ -9,7 +9,12 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { copy } from "@/content/copy";
-import { track } from "@/lib/client/analytics";
+import {
+  setProfileProperty,
+  track,
+  type AgeGroup,
+  type Gender,
+} from "@/lib/client/analytics";
 import Orb, { type OrbState } from "./Orb";
 import "./onboarding.css";
 
@@ -17,7 +22,8 @@ import "./onboarding.css";
 // 1) 기분 칩을 누르면 글자가 오브로 날아가 빨려 들어간다 → 2) 오브 둘레에 방향 칩이 부채꼴로 펼쳐지고 하나를 누른다
 // → 3) 오브에서 카드 5장이 부채처럼 나오고, 손가락이나 마우스로 기울일 수 있다. 4장이 뒤집혀 빠지고 1장이 남는다.
 // 열림과 닫힘 모두 모션을 넣고, 닫힘은 열림보다 짧게 한다(태오 규칙 12/21). 움직임 줄이기 설정이면 옅게 바뀌기만 한다.
-type Scene = 1 | 2 | 3;
+// 4) 마지막으로 나이대와 성별만 고른다(12/22 태오). 둘 다 골라야 시작 버튼이 켜지고, 말하기 싫으면 위의 건너뛰기로 지나간다.
+type Scene = 1 | 2 | 3 | 4;
 type Fly = {
   text: string;
   x: number;
@@ -44,13 +50,15 @@ export default function Onboarding({ onDone }: { onDone: () => void }) {
   const [orb, setOrb] = useState<OrbState>("idle");
   const [dealt, setDealt] = useState(false);
   const [chosen, setChosen] = useState(false);
+  const [age, setAge] = useState<AgeGroup | null>(null);
+  const [gender, setGender] = useState<Gender | null>(null);
   const orbRef = useRef<HTMLDivElement>(null);
   const fanRef = useRef<HTMLDivElement>(null);
   const timers = useRef<number[]>([]);
   const later = (fn: () => void, t: number) =>
     timers.current.push(window.setTimeout(fn, t));
   useEffect(() => () => timers.current.forEach(clearTimeout), []);
-  // 측정: 세 장면 중 어디까지 보는지
+  // 측정: 네 장면 중 어디까지 보는지
   useEffect(() => {
     track("onboarding_view", { step: scene });
   }, [scene]);
@@ -74,7 +82,13 @@ export default function Onboarding({ onDone }: { onDone: () => void }) {
     if (closing) return;
     setClosing(true);
     if (how === "skip") track("onboarding_skip", { step: scene });
-    else track("onboarding_done");
+    else {
+      if (age && gender) {
+        setProfileProperty(age, gender);
+        track("onboarding_profile", { age_group: age, gender });
+      }
+      track("onboarding_done");
+    }
     const me = orbRef.current;
     const target = [...document.querySelectorAll<HTMLElement>(".orb")].find(
       (el) => !el.closest(".onb"),
@@ -196,7 +210,7 @@ export default function Onboarding({ onDone }: { onDone: () => void }) {
       </header>
 
       <div
-        className={`onb-orb onb-orb-${scene} ${chosen ? "onb-orb-rest" : ""}`}
+        className={`onb-orb onb-orb-${Math.min(scene, 3)} ${chosen ? "onb-orb-rest" : ""}`}
         ref={orbRef}
       >
         <Orb size={scene === 1 ? 150 : 96} state={orb} />
@@ -317,8 +331,76 @@ export default function Onboarding({ onDone }: { onDone: () => void }) {
             <button
               type="button"
               className={`onb-start home-press ${chosen ? "onb-show" : "onb-hide"}`}
-              onClick={() => close("done")}
+              onClick={() => go(4)}
               tabIndex={chosen ? 0 : -1}
+            >
+              {o.s3Next}
+            </button>
+          </section>
+        )}
+
+        {scene === 4 && (
+          <section className="onb-s4">
+            <h2 className="onb-title onb-in" style={ms(80)}>
+              {o.s4Title}
+            </h2>
+            <p className="onb-hint onb-s4-hint onb-in" style={ms(220)}>
+              {o.s4Hint}
+            </p>
+            <div
+              className="onb-pick onb-in"
+              style={ms(360)}
+              role="radiogroup"
+              aria-label={o.s4Age}
+            >
+              <span className="onb-pick-label" aria-hidden>
+                {o.s4Age}
+              </span>
+              <div className="onb-pick-row onb-pick-5">
+                {o.s4Ages.map((a) => (
+                  <button
+                    key={a.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={age === a.id}
+                    className={`onb-opt home-press ${age === a.id ? "onb-opt-on" : ""}`}
+                    onClick={() => setAge(a.id as AgeGroup)}
+                  >
+                    {a.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div
+              className="onb-pick onb-in"
+              style={ms(480)}
+              role="radiogroup"
+              aria-label={o.s4Gender}
+            >
+              <span className="onb-pick-label" aria-hidden>
+                {o.s4Gender}
+              </span>
+              <div className="onb-pick-row onb-pick-3">
+                {o.s4Genders.map((g) => (
+                  <button
+                    key={g.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={gender === g.id}
+                    className={`onb-opt home-press ${gender === g.id ? "onb-opt-on" : ""}`}
+                    onClick={() => setGender(g.id as Gender)}
+                  >
+                    {g.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <button
+              type="button"
+              className="onb-start onb-in home-press"
+              style={ms(600)}
+              onClick={() => close("done")}
+              disabled={!age || !gender}
             >
               {o.start}
             </button>

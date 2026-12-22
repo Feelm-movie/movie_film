@@ -62,7 +62,7 @@ export const copy = {
     // 처음 온 사람에게 첫 질문보다 먼저 나오는 세 장면짜리 온보딩 (12/21 시안). 직접 눌러 보면서 흐름을 익힌다
     onboard: {
       skip: "건너뛰기",
-      steps: ["한 줄", "방향", "한 편"],
+      steps: ["한 줄", "방향", "한 편", "나"],
       stepsLabel: "진행 단계",
       s1Title: "오늘 하루를\n한 줄로 들려주세요",
       s1Hint: "하나를 눌러 보세요",
@@ -78,6 +78,24 @@ export const copy = {
       s3Title: "내 OTT에 있는 영화 중\n딱 한 편만 골라 드려요",
       s3Pick: "오늘의 한 편",
       s3Tilt: "카드를 기울여 보세요",
+      s3Next: "다음",
+      // 4장면 (12/22 태오): 나이대와 성별만 묻는다. 이름, 연락처처럼 누구인지 알 수 있는 것은 묻지 않는다
+      s4Title: "마지막으로\n두 가지만 알려 주세요",
+      s4Hint: "어떤 분들이 Feelm을 찾는지 알기 위해서예요.\n이름이나 연락처는 묻지 않아요.",
+      s4Age: "나이",
+      s4Ages: [
+        { id: "10s", label: "10대" },
+        { id: "20s", label: "20대" },
+        { id: "30s", label: "30대" },
+        { id: "40s", label: "40대" },
+        { id: "50plus", label: "50대+" },
+      ],
+      s4Gender: "성별",
+      s4Genders: [
+        { id: "female", label: "여성" },
+        { id: "male", label: "남성" },
+        { id: "none", label: "선택 안 함" },
+      ],
       start: "내 OTT 고르고 시작하기",
     },
     names: {
