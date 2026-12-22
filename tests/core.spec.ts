@@ -72,8 +72,10 @@ test.describe("핵심 흐름", () => {
     expect(calls.recommend).toHaveLength(2);
     // 같은 감정·방향·문장으로 다시 요청한다. 달라지는 건 방금 본 영화를 빼 달라는 seen(tests/seen.spec.ts)과
     // 이 문장으로 지나간 영화를 빼 달라는 shown(tests/no-more.spec.ts)뿐이다
-    const { seen, shown, ...again } = calls.recommend[1];
+    // passed(12/22): 첫 추천에서 떨어진 후보 4편은 다음 요청부터 "뒤로 미뤄 달라"고 같이 간다
+    const { seen, shown, passed, ...again } = calls.recommend[1];
     expect(again).toEqual(calls.recommend[0]);
+    expect(passed).toHaveLength(4);
     expect(seen).toHaveLength(1);
     expect(shown).toHaveLength(5); // 추천 1편 + 고민했던 후보 4편
     await expect(skipButton(page)).toHaveCount(0);

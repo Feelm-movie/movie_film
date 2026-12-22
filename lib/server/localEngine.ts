@@ -9,6 +9,7 @@ import { logUsage, readReplay, replayPath, writeReplay } from "./aiUsage";
 import { pickRanked, SKIP_REASON_FALLBACK, splitText, type Ranked } from "./ragAi";
 import { AI_CANDIDATES, TENDER } from "./ragConstants";
 import type { RagCandidate, RagResult } from "./recommendRag";
+import { MAX_PASSED, reallowOldest } from "./variety";
 
 // 예전 엔진(movie_film, 2026-11-12): 영화 6,682편을 파일 하나에 담아 두고 메모리에서 찾는다.
 // 켜는 법: RECOMMEND_ENGINE=local. OpenAI 키 하나로 동작한다(Supabase·Gateway 필요 없음).
@@ -228,6 +229,44 @@ export function boostLiked(scored: { m: LocalMovie; score: number }[], liked: { 
   scored.splice(0, pool.length, ...pool);
 }
 
+// 5편 목록에 나왔지만 추천 1편으로 뽑히지 않은 영화(req.passed)는 빼지 않고 뒤로 미룬다 (12/22 태오: 같은 영화가 또 보이면 추천을 못 믿게 된다)
+// - 빼지 않는 이유: 사용자가 고른 것도 거절한 것도 아니다. 빼 버리면 회차마다 4편씩 사라져 좁은 조합(OTT 한 곳)이 금방 마른다.
+// - 방법: 위쪽 RERANK_POOL편 안에서 점수를 깎고 다시 줄 세운다. 깎인 영화는 400편 안에 그대로 남으므로,
+//   앞선 영화가 seen으로 빠지거나 후보가 모자라면(48편 이하) 저절로 다시 쓰인다.
+// - 크기(W_PASSED 0.35): 다시 매긴 점수는 0~0.95(방향 0.5 + 문장 0.35 + 지명도 0.1)이고, AI 앞에 놓이는 범위는 위쪽 SAMPLE_POOL(48)편이다.
+//   12/22 실측(실제 영화 데이터, OTT 4가지 × 감정별 방향 칩 = 104조합): 1위와 48위의 점수 차는 중앙값 0.26, 90%가 0.34 이하.
+//   그래서 0.35를 깎으면 방금 본 영화는 1위였더라도 열에 아홉은 48편 밖으로 나간다(1위와 100위의 차 중앙값이 0.34라 100위 언저리로 간다).
+//   그 자리에 올라오는 49~96위는 48위와 점수 차가 중앙값 0.07뿐이라 추천의 질은 거의 그대로다.
+//   좋았던 영화 가점(W_LIKED 0.25)보다 크게 둔 것은, 가점은 순서를 조금 바꾸는 장치이고 이 감점은 범위 밖으로 내보내는 장치여서다.
+// - 문장과 칩과 OTT를 똑같이 두고 계속 추천받는 최악의 경우를 흉내 낸 실측(12/22, 고르기 AI는 무작위로 대신함, 조합 3가지):
+//   5편 목록에 같은 영화가 다시 나온 자리가 10회(하루 한도) 동안 50자리 중 15~17 → 0~2, 30회 동안 150자리 중 83~90 → 11~28로 줄었다.
+//   더 크게 깎으면 되풀이는 더 줄지만 방향에 덜 맞는 영화가 올라온다(방향 적합도 평균: 감점 없음 0.71, 0.35일 때 0.59, 0.5일 때 0.55, 1.0일 때 0.48. 지침+쉬기 기준).
+//   하루 치에서 되풀이가 거의 사라지는 가장 작은 값이라 0.35로 둔다.
+// - 약해지기: 목록은 최근 것이 앞이다. 맨 앞이 W_PASSED, 뒤로 갈수록 고르게 줄어 MAX_PASSED번째에서 0이 된다(목록에서 밀려나는 순간과 이어진다).
+//   회차마다 4편이 쌓이므로 25회차 전 영화는 절반(0.175)만 깎인다. 이때는 위쪽에 있던 영화부터 48편 안으로 돌아온다.
+export const W_PASSED = 0.35;
+export function passedPenalty(index: number, fade: number = MAX_PASSED): number {
+  return index < 0 || index >= fade ? 0 : W_PASSED * (1 - index / fade);
+}
+export function deferPassed(scored: { m: { id: number }; score: number }[], passed: { id: number }[]): void {
+  if (!passed.length) return;
+  const at = new Map<number, number>();
+  passed.forEach((p, i) => {
+    if (!at.has(p.id)) at.set(p.id, i); // 같은 영화가 두 번 있으면 최근 것(앞)을 쓴다
+  });
+  const pool = scored.slice(0, RERANK_POOL);
+  let moved = false;
+  for (const s of pool) {
+    const i = at.get(s.m.id);
+    if (i === undefined) continue;
+    s.score -= passedPenalty(i);
+    moved = true;
+  }
+  if (!moved) return;
+  pool.sort((a, b) => b.score - a.score);
+  scored.splice(0, pool.length, ...pool);
+}
+
 /**
  * 점수 순 목록을 위에서부터 OTT_BATCH편씩 TMDB에 물어, 고른 OTT에 있는 영화만 SAMPLE_POOL편까지 모은다.
  * 위쪽에 내 OTT 영화가 드물어도(예: 왓챠만 고름) 아래로 내려가며 채운다. 점수 순서는 그대로 지킨다.
@@ -292,13 +331,17 @@ export async function localCandidates(req: RecommendRequest, directionAsk: strin
   }
 
   // ③ 모든 영화와 비교. 최근 본·싫어요·이번에 지나간 영화와, 본 뒤 좋았다고 한 영화(이미 본 영화)는 뺀다
-  const seen = new Set([...(req.seen ?? []), ...(req.shown ?? []), ...(req.liked ?? [])].map((s) => s.id));
+  // seen만 따로 다룬다(12/22): 300편까지 빼므로, 빼고 나서 후보가 모자라면 가장 오래된 것부터 다시 허용한다(아래 reallowOldest).
+  // 이번 문장에서 지나간 영화(shown)와 좋았다고 한 영화(liked)는 다시 허용하지 않는다
+  const seenOrder = (req.seen ?? []).map((s) => s.id);
+  const seen = new Set(seenOrder);
+  const blocked = new Set([...(req.shown ?? []), ...(req.liked ?? [])].map((s) => s.id));
   const disliked = new Set((req.disliked ?? []).map((s) => s.id));
   const harsh = TENDER.includes(req.emotion) && req.direction !== "cry" ? HARSH_FOR_TENDER : [];
   const scored: { m: LocalMovie; score: number }[] = [];
   for (let i = 0; i < movies.length; i++) {
     const m = movies[i];
-    if (seen.has(m.id) || m.genres.some((g) => harsh.includes(g))) continue;
+    if (blocked.has(m.id) || m.genres.some((g) => harsh.includes(g))) continue;
     if (touchesAvoided(m.ak, avoid)) continue;
     let dot = 0;
     const base = i * DIMS;
@@ -316,9 +359,24 @@ export async function localCandidates(req: RecommendRequest, directionAsk: strin
   //     고치기 전 실측(OTT 안 고름 12건): AI가 고른 60편 중 18편이 국내 OTT 없음으로 빠졌고, AI 1위가 그대로 추천된 건 8건이었다.
   //     OTT를 고른 경우(12건)는 이미 좁혀 와서 12건 모두 AI 1위가 추천됐다. 그래서 안 고른 경우도 같은 방식으로 좁힌다.
   const map = getOttMap();
-  const pool = map ? scored.filter((s) => watchable(map[String(s.m.id)], coupangOf(s.m.id) !== null, req.my_ott)) : scored;
+  const watch = map ? scored.filter((s) => watchable(map[String(s.m.id)], coupangOf(s.m.id) !== null, req.my_ott)) : scored;
+  // 후보 고갈 안전장치: seen을 빼고 남은 영화가 BACKUP_TO편(pickMovie가 확인하는 편수)에 못 미치면 가장 오래된 seen부터 되살린다.
+  // 12/22 실측으로는 가장 작은 OTT(쿠팡플레이)도 1,114편이라 seen 500편에 싫어요 50편, shown 100편까지 다 빼도 400편 넘게 남는다.
+  // 그래도 데이터가 줄거나 피할 소재로 많이 걸러지는 조합에서 "seen 때문에 5편을 못 채우는" 일이 생기지 않게 둔다
+  const fresh = watch.filter((s) => !seen.has(s.m.id));
+  const back = new Set(
+    reallowOldest(
+      fresh.filter((s) => !disliked.has(s.m.id)).length,
+      watch.filter((s) => seen.has(s.m.id) && !disliked.has(s.m.id)),
+      (s) => s.m.id,
+      seenOrder,
+      BACKUP_TO,
+    ),
+  );
+  const pool = back.size ? watch.filter((s) => !seen.has(s.m.id) || back.has(s)) : fresh;
   rerankByDirection(pool, req.direction, directionOptions(req.emotion, req.emotion_read !== false).filter((d) => d !== req.direction));
   boostLiked(pool, req.liked ?? []);
+  deferPassed(pool, req.passed ?? []);
   // 싫어요 때문에 위쪽에서 빠진 수(GA excluded_count)를 센 뒤 뺀다
   const excludedCount = pool.slice(0, SAMPLE_POOL).filter((s) => disliked.has(s.m.id)).length;
   const ranked = pool.filter((s) => !disliked.has(s.m.id));

@@ -197,8 +197,13 @@ test.describe("이 문장으로 지나간 영화 보내기 (shown)", () => {
   test("브라우저에 저장하지 않는다 (새로고침하면 사라진다)", async ({ page }) => {
     const calls = await mockApi(page, thenNoMore(A, B));
     await goToResult(page);
-    const saved = await page.evaluate(() => JSON.stringify({ ...window.localStorage, ...window.sessionStorage }));
-    expect(saved).not.toContain(REJECTS[0].title); // 후보 제목은 shown에만 있다 (seen에는 추천 1편만 들어간다)
+    // shown은 저장하지 않는다. 후보 제목이 저장되는 곳은 뽑히지 않은 후보 목록(feelm:passed, 12/22) 하나뿐이다 (seen에는 추천 1편만 들어간다)
+    const saved = await page.evaluate(() => {
+      const all: Record<string, string> = { ...window.localStorage, ...window.sessionStorage };
+      delete all["feelm:passed"];
+      return JSON.stringify(all);
+    });
+    expect(saved).not.toContain(REJECTS[0].title);
 
     await page.reload();
     await send(page);

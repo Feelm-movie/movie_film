@@ -9,7 +9,7 @@ import { ragCandidates, ragReady, type RagResult } from "./recommendRag";
 import { localCandidates, localReady } from "./localEngine";
 import { myOttFirst, rejectReason } from "./rejectReason";
 import { TmdbError, detailUrls, findMovie, movieInfo, type MovieInfo } from "./tmdb";
-import { pickOne, uniqueById } from "./variety";
+import { SEEN_PROMPT_MAX, pickOne, reallowOldest, uniqueById } from "./variety";
 
 // 추천 1편 고르기. 후보를 뽑는 방법이 두 가지이고, 뽑은 뒤의 처리는 같다.
 //  - 임시 로직(기본): AI가 기억으로 후보 8편을 떠올린다(getCandidates) → TMDB에서 제목으로 찾아 실제 영화인지 확인
@@ -99,7 +99,8 @@ async function getCandidates(req: RecommendRequest, avoidThemes: string[], deadl
   // 고른 OTT를 AI에게 알려 준다. 모르고 고르면 후보 8편이 모두 다른 OTT 영화라 넓혀지는 경우가 생겼다(QA 상-1).
   const ott = req.my_ott.length ? `\n사용자가 구독한 OTT: ${req.my_ott.map((o) => OTT_NAME[o]).join(", ")} (한국에서 이 OTT로 볼 수 있는 영화를 우선 고른다)` : "";
   // 이 브라우저에서 최근 추천한 영화는 AI에게 미리 알려 빼게 한다. 그래도 내면 아래 pickMovie에서 ID로 한 번 더 거른다.
-  const seen = req.seen?.length ? `\n이미 추천한 영화(고르지 않는다): ${req.seen.map((s) => s.title).join(", ")}` : "";
+  // seen은 300편 넘게 올 수 있어 지시문에는 최근 SEEN_PROMPT_MAX편만 넣는다(토큰이 늘지 않게). 나머지는 ID로만 거른다
+  const seen = req.seen?.length ? `\n이미 추천한 영화(고르지 않는다): ${req.seen.slice(0, SEEN_PROMPT_MAX).map((s) => s.title).join(", ")}` : "";
   // 싫어요한 영화도 같은 방식: AI가 후보 자리를 낭비하지 않게 미리 알리고, 아래에서 ID로 한 번 더 거른다(설계 문서 "싫어요한 영화는 다시 안 뜨게 하기").
   const disliked = req.disliked?.length ? `\n사용자가 싫다고 한 영화(고르지 않는다): ${req.disliked.map((s) => s.title).join(", ")}` : "";
   const user = `사용자 문장: ${req.text}\n감정: ${req.emotion_read === false ? NO_EMOTION : req.emotion}\n원하는 것: ${DIRECTION_ASK[req.direction]}${wishLines(req.emotion, req.direction, req.emotion_read !== false, req.direction_skipped === true)}${ott}${seen}${disliked}`;
@@ -125,7 +126,8 @@ async function getCandidates(req: RecommendRequest, avoidThemes: string[], deadl
   return { ok: false as const, error: failure };
 }
 
-type Checked = { c: Candidate; info: MovieInfo };
+// old: 최근 추천받은 영화(seen)에만 걸린 후보. 평소에는 버리고, 5편을 못 채울 때만 오래된 것부터 다시 쓴다
+type Checked = { c: Candidate; info: MovieInfo; old?: true };
 
 export type PickResult = { ok: true; body: RecommendSuccess } | { ok: false; error: ApiError };
 
@@ -170,8 +172,11 @@ export async function pickMovie(req: RecommendRequest, coldStart: boolean, start
   // 후보를 동시에(병렬로) 확인한다. 못 찾은 영화·포스터/줄거리 없는 영화·성인물·피할 소재 영화는 버린다.
   // 한 후보에 TMDB를 여러 번 차례로 부르므로(검색 최대 2번 + 상세) 남은 시간 안에 못 끝난 후보는 버린다.
   // 최근 추천받은 영화(seen)·싫어요한 영화(disliked)도 버린다. 추천작뿐 아니라 고민했던 후보에도 다시 보이지 않게.
+  // (seen에만 걸린 후보는 표시만 해 두었다가, 5편을 못 채울 때 오래된 것부터 다시 쓴다. 아래 안전장치)
   // 싫어요 때문에 뺀 영화 수는 GA excluded_count로 보낸다(같은 영화가 두 번 걸려도 1편으로 셈).
-  const seenIds = new Set([...(req.seen ?? []), ...(req.shown ?? [])].map((s) => s.id)); // shown: 이 문장으로 이미 지나간 영화
+  const seenOrder = (req.seen ?? []).map((s) => s.id); // 앞이 최근
+  const seenIds = new Set(seenOrder);
+  const shownIds = new Set((req.shown ?? []).map((s) => s.id)); // shown: 이 문장으로 이미 지나간 영화. 다시 허용하지 않는다
   const dislikedIds = new Set((req.disliked ?? []).map((s) => s.id));
   const excluded = new Set<number>();
   let tmdbFailed = false; // 후보 중 하나라도 TMDB 장애로 확인하지 못했는지
@@ -195,7 +200,8 @@ export async function pickMovie(req: RecommendRequest, coldStart: boolean, start
             // 다시 거르면 성폭력·아동학대처럼 사람이 다시 판정해 둔 결과가 키워드 때문에 뒤집힌다.
             // 예전 엔진은 소재 칸이 없으므로 TMDB 키워드로 거른다
             const safe = (c.id !== undefined && !local) || !touchesAny(info?.keywords ?? [], avoid);
-            return info && !seenIds.has(info.id) && !dislikedIds.has(info.id) && safe ? { c, info } : null;
+            if (!info || shownIds.has(info.id) || dislikedIds.has(info.id) || !safe) return null;
+            return seenIds.has(info.id) ? { c, info, old: true } : { c, info };
           })(),
           checkBudget,
           null,
@@ -207,7 +213,7 @@ export async function pickMovie(req: RecommendRequest, coldStart: boolean, start
   // RAG는 싫어요한 영화를 검색 단계에서 미리 빼므로 여기까지 오지 않는다. 그때 뺀 수를 쓴다
   const excludedCount = rag?.kind === "ok" ? rag.excludedCount : excluded.size;
   // 제목이 달라도 같은 TMDB 영화면 하나만 남긴다(연출·고민했던 후보에 같은 영화가 겹치지 않게)
-  const unique = uniqueById(checked, (m) => m.info.id);
+  const all = uniqueById(checked, (m) => m.info.id);
   if (Date.now() > deadline) return { ok: false, error: "timeout" };
 
   // "상관없어요"(빈 배열)면 OTT로 거르지 않는다. 내 OTT에 없으면 국내 OTT 어디든 있는 영화로 넓힌다(조건 풀기 2단계).
@@ -218,7 +224,14 @@ export async function pickMovie(req: RecommendRequest, coldStart: boolean, start
   // 다양성은 검색 단계의 "위쪽 30편 중 12편 무작위 뽑기"가 맡는다. 임시 로직은 지금처럼 위쪽 3편 중 무작위
   // 예전 엔진은 고른 OTT 안에서만 추천한다(다른 OTT로 넓히지 않음, 12/2 태오). 후보도 이미 고른 OTT로 좁혀 왔다(localEngine.ts)
   const widen = local && req.my_ott.length ? (m: Checked) => onAnyOtt(m) && mine(m) : onAnyOtt;
-  const chosen = pickOne(unique, (m) => onAnyOtt(m) && mine(m), widen, rag?.kind === "ok" ? () => 0 : undefined);
+  const strict = (m: Checked) => onAnyOtt(m) && mine(m);
+  // 후보 고갈 안전장치(12/22): seen을 300편까지 빼므로, 새 영화만으로 5편(추천 1 + 고민했던 후보 4)을 못 채우면
+  // seen에만 걸린 후보를 가장 오래된 것부터 모자란 만큼만 되살린다(variety.ts reallowOldest). 추천 1편은 새 영화에서 먼저 고른다
+  const fresh = all.filter((m) => !m.old);
+  const back = reallowOldest(fresh.filter(strict).length, all.filter((m) => m.old && strict(m)), (m) => m.info.id, seenOrder, 1 + REJECTS);
+  const unique = [...fresh, ...back];
+  const rnd = rag?.kind === "ok" ? () => 0 : undefined;
+  const chosen = pickOne(fresh, strict, widen, rnd) ?? pickOne(back, strict, widen, rnd);
   // 고를 영화가 없을 때: 확인하지 못한 후보가 있었다면 TMDB 장애라 "볼 수 있는 곳 없음"이 아니다. 다시 해 볼 수 있게 timeout으로 답한다
   if (!chosen) return { ok: false, error: tmdbFailed ? "timeout" : "no_provider" };
 
