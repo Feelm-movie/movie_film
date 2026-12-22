@@ -9,6 +9,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { copy } from "@/content/copy";
+import { track } from "@/lib/client/analytics";
 import Orb, { type OrbState } from "./Orb";
 import "./onboarding.css";
 
@@ -49,6 +50,10 @@ export default function Onboarding({ onDone }: { onDone: () => void }) {
   const later = (fn: () => void, t: number) =>
     timers.current.push(window.setTimeout(fn, t));
   useEffect(() => () => timers.current.forEach(clearTimeout), []);
+  // 측정: 세 장면 중 어디까지 보는지
+  useEffect(() => {
+    track("onboarding_view", { step: scene });
+  }, [scene]);
 
   const go = (next: Scene) => {
     setLeaving(true);
@@ -65,9 +70,11 @@ export default function Onboarding({ onDone }: { onDone: () => void }) {
     return () => document.body.classList.remove("onb-active");
   }, []);
 
-  const close = () => {
+  const close = (how: "skip" | "done") => {
     if (closing) return;
     setClosing(true);
+    if (how === "skip") track("onboarding_skip", { step: scene });
+    else track("onboarding_done");
     const me = orbRef.current;
     const target = [...document.querySelectorAll<HTMLElement>(".orb")].find(
       (el) => !el.closest(".onb"),
@@ -179,7 +186,11 @@ export default function Onboarding({ onDone }: { onDone: () => void }) {
             </li>
           ))}
         </ol>
-        <button type="button" className="onb-skip home-press" onClick={close}>
+        <button
+          type="button"
+          className="onb-skip home-press"
+          onClick={() => close("skip")}
+        >
           {o.skip}
         </button>
       </header>
@@ -213,7 +224,11 @@ export default function Onboarding({ onDone }: { onDone: () => void }) {
                       "--w": `${i * 0.6}s`,
                     } as CSSProperties
                   }
-                  onClick={(e) => pickMood(c, e.currentTarget)}
+                  onClick={(e) => {
+                    if (!mood)
+                      track("onboarding_chip", { step: 1, chip_index: i });
+                    pickMood(c, e.currentTarget);
+                  }}
                 >
                   {c}
                 </button>
@@ -246,7 +261,11 @@ export default function Onboarding({ onDone }: { onDone: () => void }) {
                         "--i": i,
                       } as CSSProperties
                     }
-                    onClick={() => pickWish(c)}
+                    onClick={() => {
+                      if (!wish)
+                        track("onboarding_chip", { step: 2, chip_index: i });
+                      pickWish(c);
+                    }}
                   >
                     {c}
                   </button>
@@ -298,7 +317,7 @@ export default function Onboarding({ onDone }: { onDone: () => void }) {
             <button
               type="button"
               className={`onb-start home-press ${chosen ? "onb-show" : "onb-hide"}`}
-              onClick={close}
+              onClick={() => close("done")}
               tabIndex={chosen ? 0 : -1}
             >
               {o.start}

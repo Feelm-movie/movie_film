@@ -78,7 +78,12 @@
 .jr-type { clip-path: inset(0 100% 0 0); }
 .jr-on .jr-type,
 .jr-sheet-in .jr-type { animation: jr-type 0.55s steps(14, end) calc(0.15s + var(--n, 0) * 0.16s) both; }
-@keyframes jr-type { to { clip-path: inset(0 0 0 0); } }
+/* 끝나기 조금 전(88%)에 이미 다 드러나 있게 한다 (12/22): 계단식 모션은 마지막 칸이 끝나는 순간에야 전부 보이는데,
+   아이폰 사파리에서 마지막 한 칸(글 오른쪽 약 7%)이 가려진 채 멈춰 보였다. 다 드러난 뒤에는 자르지 않는다 */
+@keyframes jr-type {
+  88% { clip-path: inset(0 0 0 0); animation-timing-function: step-end; }
+  to { clip-path: none; }
+}
 .jr-paper p { text-shadow: 0.3px 0.2px 0 rgb(43 38 32 / 0.35); }
 
 .jr-date { font-size: 13px; letter-spacing: 0.04em; color: var(--ink-soft); }
@@ -195,6 +200,15 @@
 @keyframes tp-turn-tap-a { 0% { transform: translateY(3px) scale(0.985); } }
 @keyframes tp-turn-tap-b { 0% { transform: translateY(3px) scale(0.985); } }
 .tp-detail { position: absolute; inset: auto 0 20px 0; z-index: 2; display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 0 24px; pointer-events: none; animation: tp-in 0.35s cubic-bezier(0.23, 1, 0.32, 1) 0.3s both; }
+/* 잠긴 타자기: 앰버 대신 테두리만 있는 버튼. 누르면 아래 한 줄이 바뀐다 */
+.tp-cta-locked { display: inline-flex; align-items: center; gap: 8px; background: rgb(18 18 18 / 0.6); color: var(--color-ink); box-shadow: inset 0 0 0 1px rgb(244 244 245 / 0.4); }
+.tp-lock-note { font-size: 13px; color: var(--color-ink-muted); text-shadow: 0 1px 6px rgb(0 0 0 / 0.8); }
+/* 책장에서 잠긴 타자기 자리: 오른쪽 위의 작은 자물쇠 */
+.tp-spot-lock { position: absolute; top: 6%; right: 6%; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 9999px; background: rgb(18 18 18 / 0.7); color: var(--color-ink); pointer-events: none; }
+/* 책장으로 물러날 때 카메라가 거의 돌아온 뒤에 천천히 나타난다(바로 튀어나오지 않게). 줄이기 설정이면 바로 보인다 */
+.tp-spot-lock { animation: tp-lock-in 0.9s ease-out 0.45s both; }
+@keyframes tp-lock-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .tp-spot-lock { animation: none; } }
 .tp-chosen { font-family: var(--font-serif); font-size: 20px; color: var(--color-ink); text-shadow: 0 1px 6px rgb(0 0 0 / 0.7); }
 .tp-cta { pointer-events: auto; min-height: 48px; padding: 0 28px; border-radius: 9999px; background: var(--color-amber); color: #121212; font-size: 15px; font-weight: 700; cursor: pointer; }
 /* 데스크톱: 벽과 바닥이 화면 전체를 채운다. 장면은 화면을 덮고도 남게(1.25배) 두고, 처음에는 화면에 딱 맞는 먼 모습(0.8배)에서 다가온다 */
@@ -323,3 +337,34 @@
 }
 /* 안내 글자 뒤만 아래에서부터 옅게 어둡게 한다(장면 전체를 덮지 않는다) */
 .tp-fan-hint { position: absolute; left: 0; right: 0; bottom: 0; padding: 56px 16px calc(var(--tabbar-h, 0px) + 28px); text-align: center; font-size: 14px; font-weight: 500; color: var(--color-ink); background: linear-gradient(to top, rgb(0 0 0 / 0.62), rgb(0 0 0 / 0.38) 45%, rgb(0 0 0 / 0)); pointer-events: none; }
+
+/* 기록이 사라지는 경우 안내 (12/22): 책장 여는 말 아래, 기록 화면의 보관 버튼 위 */
+.tp-sub { display: block; margin-top: 10px; font-family: var(--font-sans, inherit); font-size: 13px; line-height: 1.55; font-weight: 400; color: var(--color-ink-muted); white-space: pre-line; word-break: keep-all; }
+.jr-keep-note { max-width: 320px; margin: 10px auto 0; padding: 0 16px; text-align: center; font-size: 11px; line-height: 1.55; color: var(--color-ink-muted); word-break: keep-all; }
+
+/* 폰에서는 종이가 화면을 꽉 채운다 (12/22 태오): 좌우 여백과 기울기 없이 한 장이 화면 폭 전체, 위아래도 남는 높이 전체.
+   옆 장은 보이지 않고 밀어서 넘기거나 아래 화살표로 넘긴다 */
+@media (max-width: 640px) {
+  .jr-rail { align-items: stretch; padding: 0; }
+  .jr-slot { width: 100vw; padding: 0; }
+  .jr-paper,
+  .jr-paper.jr-on { height: 100%; max-height: none; border-radius: 0; transform: none; box-shadow: none; }
+  /* 종이 끝이 곧 화면 끝이라, 활자 가이드(폭 82px)가 줄 맨 앞과 맨 뒤에서 화면 밖으로 잘리지 않게 글 여백을 넓힌다 */
+  .jr-paper { padding-left: 44px; padding-right: 44px; }
+  .jr-paper .ts-bare { margin-left: -44px; margin-right: -44px; --ts-pad: 44px; }
+}
+
+/* 푸터는 종이 맨 아래에 있다 (12/22 태오): 장 넘기기, 안내, 내보내기와 가져오기가 지금 보는 종이의 끝에 찍힌다.
+   글이 짧으면 종이 바닥에 붙고, 길면 종이를 끝까지 내려야 보인다. 종이 위라서 잉크 색을 쓴다 */
+.jr-paper { display: flex; flex-direction: column; }
+.jr-paper > * { flex: none; }
+.jr-paper-foot { margin-top: auto; padding-top: 28px; }
+.jr-paper-foot .jr-foot { padding: 6px 0 4px; border-top: 1px solid var(--rule); }
+.jr-paper-foot .jr-privacy,
+.jr-paper-foot .jr-keep-note,
+.jr-paper-foot .jr-backup-note,
+.jr-paper-foot .jr-backup-btn { color: var(--ink-soft); text-shadow: none; }
+.jr-paper-foot .jr-arrow { color: var(--ink); }
+.jr-paper-foot .jr-keep-note { padding: 0; }
+.jr-paper-foot .jr-backup { padding: 0; }
+.jr-paper-foot .jr-backup-btn:focus-visible { outline-color: var(--accent-ink); }

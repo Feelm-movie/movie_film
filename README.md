@@ -4,8 +4,9 @@
 지금 기분을 한 줄로 쓰면 그 마음을 읽고, 내가 쓰는 OTT에서 지금 볼 수 있는 영화 한 편을 골라 주는 감정 큐레이션 웹이에요.
 
 * 데모(서비스 주소): https://moviefilm-kappa.vercel.app
-* PRD: [`docs/designs/feelm-v1.md`](docs/designs/feelm-v1.md)
-* Figma 디자인 파일 (디자인: 이태오): https://www.figma.com/design/RgPit6KEmHAgYa7SO1k0NZ
+* 만든 사람: 이태오 (기획, 디자인, 개발, 운영)
+* 처음 기획서(2차 팀 때 쓴 PRD): [`docs/designs/feelm-v1.md`](docs/designs/feelm-v1.md). 지금은 이 문서가 아니라 저장소 주인의 결정을 따라요
+* Figma 디자인 파일: https://www.figma.com/design/RgPit6KEmHAgYa7SO1k0NZ
 
 ### Figma에서 보는 순서
 
@@ -53,7 +54,19 @@
    │
    ├─ 보러 가기 → OTT의 작품 화면(안 되면 검색 화면)으로 이동
    └─ 좋아요/싫어요 · 다시 추천 (싫어요한 영화는 다시 나오지 않음)
+
+기록 탭: 3D 타자기 책장에서 타자기를 골라 그날의 마음을 한 줄 찍고, 본 영화는 서랍에 꽂혀요
+   (기록은 이 기기에만 저장되고 서버로 보내지 않아요)
 ```
+
+### 정해 둔 제품 원칙
+
+|원칙|내용|
+|-|-|
+|5편 중 1편|고르기 AI가 매기는 5편 순위에서 1편을 보여 줘요. 5편 목록은 줄이지 않아요|
+|광고 없음|수익은 타자기 제공에서 나와요. 무료 타자기는 Feelm 기본, 유선형, 곡선형 3대이고 나머지 9대는 잠겨 있어요|
+|기록은 기기에만|쓴 글은 브라우저 저장소에만 있고, 우리도 볼 수 없어요|
+|모든 기기 같은 3D|기기 등급에 따라 2D로 바꾸지 않아요. 겉모습이 같은 최적화만 해요. 3D가 아예 실패할 때만 사진 화면으로 대신해요|
 
 ### 추천이 만들어지는 과정 (서버)
 
@@ -76,58 +89,77 @@
 필요한 것: Node.js 20 이상
 
 ```bat
-git clone https://github.com/think2output/feelm.git
-cd feelm
+git clone https://github.com/taeolee1310/movie_film.git
+cd movie_film
 npm install
-npm run dev
+npm run dev -- --hostname 127.0.0.1
 ```
 
-브라우저에서 http://localhost:3000 을 열어요.
+브라우저에서 http://127.0.0.1:3000 을 열어요.
 
-**키 없이도 돌아가요.** `.env.local`이 없으면 서버가 정해진 모양의 가짜 응답을 돌려줘서 화면 흐름을 끝까지 확인할 수 있어요. 실제 추천을 보려면 프로젝트 폴더에 `.env.local`을 만들고 아래 값을 넣어요(값은 팀 채팅에서 받기, 깃에 올리지 않기).
+**키 없이도 돌아가요.** `.env.local`이 없으면 서버가 정해진 모양의 가짜 응답을 돌려줘서 화면 흐름을 끝까지 확인할 수 있어요. 실제 추천을 보려면 `.env.local`에 아래 이름으로 값을 넣어요. 값은 깃에 올리지 않고, 새 키를 만들면 이름만 `.env.example`에 적어요.
 
 |환경변수|쓰는 곳|없으면|
 |-|-|-|
-|`OPENAI_API_KEY`|감정 읽기·추천 AI|가짜 응답|
-|`TMDB_API_KEY`|영화 확인(포스터·OTT·등급)|가짜 응답|
+|`OPENAI_API_KEY`|감정 읽기, 추천 AI|가짜 응답|
+|`TMDB_API_KEY`|영화 확인(포스터, OTT, 등급)|가짜 응답|
 |`RECOMMEND_ENGINE=rag`|영화 표 검색 방식(RAG) 켜기|예비 로직으로 추천|
 |`AI_GATEWAY_API_KEY`|임베딩(Vercel AI Gateway)|RAG 꺼짐|
-|`SUPABASE_URL` · `SUPABASE_SERVICE_ROLE_KEY`|영화 표 검색, 위기 안내 횟수|RAG 꺼짐|
+|`SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`|영화 표 검색, 위기 안내 횟수|RAG 꺼짐|
 |`OPENAI_MODEL`|AI 모델 이름 (기본 `gpt-6-luna`)|기본값 사용|
 
-테스트
+### 명령
 
-```bat
-npm run build
-npm run test:e2e
-node --import ./lib/server/__tests__/register.mjs --test lib/server/__tests__/trace.test.mjs
-```
-
-* `test:e2e`: Playwright 화면 자동 테스트 (이상 입력·실패·빈 화면·핵심 흐름)
-* 마지막 줄: 서버 단위 테스트. `lib/server/__tests__/`의 파일을 하나씩 지정해요(폴더째 넘기면 Windows에서 실패). `api.smoke.test.mjs`만은 `npm run dev`로 서버를 켠 뒤 `node --test lib/server/__tests__/api.smoke.test.mjs`로 돌려요
+|명령|하는 일|
+|-|-|
+|`npm run dev`|개발 서버|
+|`npm run build`|운영 빌드. push 전에 꼭 성공해야 해요|
+|`npm run lint`|ESLint|
+|`npm run test:e2e`|Playwright 회귀 테스트. 빌드한 뒤 3210 포트로 띄워 핵심 흐름, 기록, 온보딩 등을 확인해요|
+|`npm run build:toss`|토스 앱인토스용 정적 빌드(`out/`)|
+|`node --import ./lib/server/__tests__/register.mjs --test lib/server/__tests__/trace.test.mjs`|서버 단위 테스트. 파일을 하나씩 지정해요(폴더째 넘기면 Windows에서 실패)|
 
 ### 기술 스택
 
-Next.js(App Router) · TypeScript · Supabase(Postgres + pgvector) · OpenAI API · Vercel AI Gateway · TMDB API · Vercel · GA4 · Playwright
+Next.js 16(App Router), React 19, TypeScript, three.js(3D 책장, Draco), Supabase(Postgres + pgvector), OpenAI API, Vercel AI Gateway, TMDB API, Vercel, GA4, Playwright
 
-## 3\. 고른 메뉴와 AI 사용 지도
+### 폴더 지도
 
-### 고른 메뉴
+|폴더|담긴 것|
+|-|-|
+|`app/page.tsx`, `app/layout.tsx`|첫 화면과 전체 틀|
+|`app/components/`|화면 컴포넌트(입력, 결과, 기록, 3D 책장 `ShelfScene`, 온보딩 등)|
+|`app/globals.css`|색, 글자, 여백 토큰|
+|`app/api/`|서버 API(`emotion`, `recommend`, `comments`, `warm`)|
+|`lib/client/`|브라우저 쪽 도구(GA `analytics.ts`, 기록, 타자기, 소리, 햅틱)|
+|`lib/server/`|서버 로직(추천, RAG, 안전 거르기). 맨 위에 `import "server-only"`|
+|`types/api.ts`|API 모양과 GA 이벤트 이름(`GA_EVENTS`)|
+|`content/copy.ts`|화면에 나오는 모든 문구|
+|`public/`|이미지, 3D 모델(`shelf.glb`), 타자 소리|
+|`supabase/`|DB 표 정의와 마이그레이션|
+|`scripts/`|영화, OTT 데이터 수집과 토스 빌드|
+|`tests/`|Playwright 회귀 테스트|
+|`docs/`|기획서, 개발 가이드, 마케팅, 지난 팀 기록|
 
-교육과정 메뉴(기술·도구 목록) 중 우리 기능에 실제로 쓴 것만 골랐어요. (PRD "메뉴" 표 기준)
+## 3\. 작업 흐름
 
-|메뉴|어디에 쓰나|맡은 사람|
-|-|-|-|
-|Next.js|화면과 서버(`app/api/`)를 함께 만들고 Vercel에 배포|신동훈·정민주|
-|Supabase DB|영화 프로필 표(1,182편)와 벡터 검색, 요청 횟수·위기 안내 횟수|신동훈|
-|Playwright QA|이상 입력·실패·빈 화면 자동 테스트, 배포 전 핵심 흐름 확인|정민주|
-|데이터 분석·차트|개선 전후 비교 숫자와 차트, 결정률 등 지표 정리|박우현|
-|Apps Script|의견 남기기(구글폼 → 구글 시트), 반응 리포트 집계|임서영|
-|Claude Design|화면 시안, 사용성 테스트용 화면|이태오|
+혼자 만들고 운영하는 프로젝트예요. 순서는 [`CONTRIBUTING.md`](CONTRIBUTING.md)에, Claude가 지킬 규칙은 [`CLAUDE.md`](CLAUDE.md)에 있어요.
 
-### AI 사용 지도
+1. 작업마다 최신 main에서 새 브랜치를 만들어요(`design/…`, `fix/…`, `feature/…`). main에 직접 커밋하지 않아요.
+2. 화면과 애니메이션, GA 이벤트는 로컬 개발 서버(127.0.0.1)에서 ego-browser로 확인해요. 운영 주소는 브라우저로 열지 않아요(GA 숫자가 섞여요).
+3. 회귀 테스트는 `npm run test:e2e`로 돌려요. 햅틱이나 손으로 미는 느낌은 실제 폰에서 봐요.
+4. 최신 main을 합치고 `npm run build`가 성공하면 push하고 PR을 올려요.
+5. 확인이 끝나면 main에 머지해요. **main에 머지되면 바로 운영(moviefilm-kappa.vercel.app)에 배포돼요.**
 
-**① 서비스 안에서 AI가 하는 일**
+### 측정(GA4)
+
+* 이벤트는 `lib/client/analytics.ts`의 `track()`으로만 보내고, 이름은 `types/api.ts`의 `GA_EVENTS`에 있어요.
+* 사용자가 쓴 문장은 어떤 이벤트에도 넣지 않아요.
+* 개발하는 기기의 접속은 `traffic_type=internal`로 표시해서 집계에서 빼요.
+
+## 4\. AI 사용 지도
+
+서비스 안에서 AI가 하는 일이에요.
 
 |단계|AI|하는 일|AI에게 보내지 않는 것|
 |-|-|-|-|
@@ -135,50 +167,18 @@ Next.js(App Router) · TypeScript · Supabase(Postgres + pgvector) · OpenAI API
 |나누기|OpenAI `gpt-6-luna`|문장을 감정 / 경험 / 조심할 상황으로 나누기|-|
 |임베딩|Google `gemini-embedding-001` (Vercel AI Gateway 경유)|문장을 숫자 벡터로 바꿔 비슷한 영화 찾기|학습에 쓰이지 않는 연결만 사용|
 |고르기|OpenAI `gpt-6-luna`|걸러진 12편 중 5편 순위, 건네는 말, 뺀 이유|사용자 문장 원문, TMDB 내용(약관)|
-|영화 데이터 준비 (미리)|Gemini · Claude|KMDb 줄거리·위키백과·YouTube 댓글로 영화 프로필 글과 한줄 반응 만들기|개인정보·비하 표현은 미리 제거|
+|영화 데이터 준비 (미리)|Gemini, Claude|KMDb 줄거리, 위키백과, YouTube 댓글로 영화 프로필 글과 한줄 반응 만들기|개인정보, 비하 표현은 미리 제거|
 
-AI 결과는 코드가 다시 확인해요. 예를 들어 뺀 이유가 너무 길거나, 결말을 말하거나, 글에 없는 사실을 쓰면 기본 문구로 바꿔요.
+AI 결과는 코드가 다시 확인해요. 뺀 이유가 너무 길거나, 결말을 말하거나, 글에 없는 사실을 쓰면 기본 문구로 바꿔요.
 
-**② 만드는 과정에서 AI를 쓴 곳**
+만드는 과정에서는 Claude Code로 기획, 디자인(Figma MCP), 화면, 서버, 테스트를 함께 했어요.
 
-|사람|주로 쓴 AI|맡긴 일|
-|-|-|-|
-|박우현 (PO)|Claude Code|PRD·회의록·QA 정리, PR 검토, 발표 자료|
-|신동훈 (서버)|Claude Code (+ Gemini·Claude로 데이터 생성)|API·추천 로직(RAG), 영화 데이터 수집·정제·적재, 실험·비교|
-|정민주 (화면)|Claude Code|화면 구현, GA 이벤트, Playwright 테스트|
-|이태오 (디자인)|Claude Code · Figma MCP|화면 시안·컴포넌트, 디자인 가이드, 화면 문구|
-|임서영 (마케팅)|Claude Code · ChatGPT|GA 측정 계획, 의견 창구, 소개 문구|
+## 5\. 지난 팀 기록
 
-* 팀 규칙은 [`CLAUDE.md`](CLAUDE.md)에 모아 팀원 모두 같은 규칙을 가진 Claude로 일했어요. 머지는 저장소 주인이 명시적으로 승인할 때만 했어요.
-* AI에게 무엇을 맡기고 사람이 어디서 판단·수정했는지는 위임로그에 있어요: [팀](docs/위임로그/팀.md) · [박우현](docs/위임로그/박우현.md) · [신동훈](docs/위임로그/신동훈.md) · [정민주](docs/위임로그/정민주.md) · [이태오](docs/위임로그/이태오.md) · [임서영](docs/위임로그/임서영.md)
+feelm은 이태오의 아이디어와 데모에서 시작했어요. 11월 2차 과정에서는 5명(박우현 PO, 신동훈 서버, 정민주 화면, 이태오 기획과 디자인, 임서영 마케팅)이 함께 만들었고, 12/2부터는 저장소를 `taeolee1310/movie_film`으로 옮겨 이태오가 혼자 이어 가고 있어요.
 
-## 4\. 팀 역할
+그때의 기록은 지우지 않고 남겨 두었어요. 지금 작업 규칙은 아니에요.
 
-### 이태오가 맡은 것
-
-feelm은 이태오의 아이디어에서 시작했어요. 12/2부터는 저장소 주인으로 3차 개발을 이끌고 있어요.
-
-|영역|한 일|
-|-|-|
-|아이디어와 데모|"한 줄 쓰면 영화 딱 한 편"이라는 서비스 아이디어를 내고, 처음 동작하는 데모를 직접 만들었어요|
-|화면 기획|첫 질문, 감정 읽기 뒤 방향 한 번 묻기, 결과 화면 구성까지 사용자 흐름을 설계했어요|
-|기능 방향|추천이 어떤 기준으로 골라야 하는지, 화면마다 어떤 기능이 들어가야 하는지 구체적인 방향을 정했어요|
-|디자인|Figma 디자인 시스템(색, 글자, 컴포넌트)과 모든 화면의 시안을 만들었어요|
-|측정|GA로 사용 흐름을 재자는 아이디어를 내고 무엇을 잴지 방향을 잡았어요|
-|추천 로직 개선|12/2 이후 추천 로직을 직접 다시 손봤어요. 고른 방향 칩에 맞는 영화와 이유가 나오게 하고, 같은 영화가 몰리지 않게 하고, 감정 없이 바람만 쓴 문장을 "지친 사람"으로 단정하지 않게 했어요. 쉬기 칩은 조용한 영화가 아니라 힐링 영화로 바꿨어요|
-|구현|Claude Code로 화면과 서버 일부를 직접 구현했어요. 기록 탭, 3D 타자기 장면, 온보딩 무대 등 3차 기능은 혼자 만들고 있어요|
-
-### 2차 팀 (11월)
-
-직군 지표: 직군마다 "내 일이 잘됐는지" 판단하는 숫자 1개예요.
-
-|이름|역할|맡은 일|직군 지표|
-|-|-|-|-|
-|박우현|PO (11월 저장소 주인)|PRD 문서화, 지표와 우선순위, PR 승인, GA 심기와 개선 전후 비교|추천 결과를 본 사람 중 "보러 가기"를 누른 비율|
-|신동훈|개발 (서버)|감정 읽기·추천 API, 추천 로직(RAG), 영화 데이터, 배포|추천 요청 중 오류 없이 결과가 나온 비율|
-|정민주|개발 (화면)|이태오의 시안과 기획을 받아 입력, 결과, 과정 연출 화면 구현, GA 이벤트 심기, Playwright 테스트|추천 요청 중 오류 없이 결과가 나온 비율|
-|이태오|기획, 디자인 (조장)|아이디어와 데모, 화면 기획과 기능 방향, 디자인 시스템과 전 화면 시안, GA 측정 아이디어, 화면 문구, 사용성 테스트, 화면과 서버 일부 구현|처음 쓰는 사람이 설명 없이 영화를 골라 "보러 가기"까지 누른 비율|
-|임서영|마케팅|배포 채널 기획, GA 이벤트 정리, 의견 창구|채널별 유입 수 (홍보한 채널마다 사이트에 들어온 사람 수)|
-
-
-
+* 위임로그: [`docs/위임로그/`](docs/위임로그/) (팀, 사람별)
+* 처음 기획서: [`docs/designs/feelm-v1.md`](docs/designs/feelm-v1.md)
+* 개발 가이드: [`docs/guides/dev-guide.md`](docs/guides/dev-guide.md)

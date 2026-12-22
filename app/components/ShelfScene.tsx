@@ -2,12 +2,17 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { copy } from "@/content/copy";
+import TypewriterCta from "./TypewriterCta";
 import { loadTypeSoundOn, playTypeSound } from "@/lib/client/typeSound";
 import { DRAWER_SHOWN } from "@/lib/client/drawer";
 import meta from "@/lib/client/shelfScene.json";
+import { track } from "@/lib/client/analytics";
+import { haptic } from "@/lib/client/haptic";
+import { Lock } from "lucide-react";
 import {
   FIRST_TYPEWRITER,
   TYPEWRITERS,
+  isTypewriterLocked,
   typewriterSound,
   type TypewriterId,
 } from "@/lib/client/typewriter";
@@ -143,6 +148,7 @@ export default function ShelfScene({
   const removeCard = (i: number) => {
     const p = shown[i];
     if (!p) return;
+    haptic("heavy");
     api.current?.remove(i);
     setFlip(-1);
     setShown((l) => l.filter((_, n) => n !== i));
@@ -163,14 +169,34 @@ export default function ShelfScene({
     };
   });
 
+  // 측정: 어떤 타자기를 꺼내 살펴보는지(잠긴 것 포함)
+  useEffect(() => {
+    if (zoom)
+      track("typewriter_view", {
+        typewriter: chosen,
+        locked: isTypewriterLocked(chosen),
+      });
+  }, [zoom, chosen]);
+
   useEffect(() => {
     const el = host.current;
     if (!el) return;
     let dead = false;
+    // 측정: 기록 탭을 눌러 3D 책장이 보이기까지 걸린 시간과 실패. 그래픽 칩 이름으로 기기 기준을 정한다
+    const clock = { t0: 0 };
+    let gpu = "unknown";
+    const loaded = (ok: boolean) =>
+      track("shelf_load", {
+        ok,
+        ms: Math.round(window.performance.now() - clock.t0),
+        gpu: gpu.slice(0, 100),
+        dpr: Math.round(window.devicePixelRatio * 100) / 100,
+      });
     let cleanup = () => {};
     const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
     (async () => {
+      clock.t0 = window.performance.now();
       const [THREE, { GLTFLoader }, { DRACOLoader }, { RoomEnvironment }] =
         await Promise.all([
           import("three"),
@@ -183,6 +209,15 @@ export default function ShelfScene({
 
       const renderer = new THREE.WebGLRenderer({ antialias: true });
       renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      try {
+        const gl = renderer.getContext();
+        const info = gl.getExtension("WEBGL_debug_renderer_info");
+        gpu = String(
+          gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER),
+        );
+      } catch {
+        // 이름을 못 읽어도 장면은 그린다
+      }
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
       renderer.toneMappingExposure = 0.95;
@@ -1128,6 +1163,7 @@ export default function ShelfScene({
       el.prepend(canvas);
       resize();
       setReady(true);
+      loaded(true);
 
       cleanup = () => {
         api.current = null;
@@ -1155,7 +1191,9 @@ export default function ShelfScene({
       };
       if (dead) cleanup();
     })().catch(() => {
-      if (!dead) fail.current();
+      if (dead) return;
+      loaded(false);
+      fail.current();
     });
 
     return () => {
@@ -1206,6 +1244,7 @@ export default function ShelfScene({
   };
   const tryIt = (id: TypewriterId) => {
     if (loadTypeSoundOn()) playTypeSound(typewriterSound(id), "key");
+    haptic("tick");
   };
   const leave = (then: () => void) => {
     if (leaving) return;
@@ -1247,6 +1286,7 @@ export default function ShelfScene({
           className={`tp-title tp-shelf-title ${start === "intro" ? "tp-typed" : ""}`}
         >
           {panning ? j.introTitle : j.shelfTitle}
+          {panning && <span className="tp-sub">{j.introNote}</span>}
         </h3>
       )}
       <div
@@ -1276,11 +1316,18 @@ export default function ShelfScene({
                     api.current.fan(true);
                     return;
                   }
+                  haptic("tap");
                   setChosen(id);
                   setZoom(true);
                   api.current.select(id);
                 }}
-              />
+              >
+                {id !== "posters" && isTypewriterLocked(id) && (
+                  <span className="tp-spot-lock" aria-hidden>
+                    <Lock size={12} strokeWidth={2.4} />
+                  </span>
+                )}
+              </button>
             );
           })}
         {/* 포스터 펼쳐 보기: 한 장을 누르면 앞으로 나오며 뒤집혀 뒷면의 기록이 보인다. 다시 누르면 돌아가고, 밖을 누르면 서랍으로 들어간다 */}
@@ -1472,13 +1519,11 @@ export default function ShelfScene({
           <p className="tp-chosen" aria-live="polite">
             {j.typewriters[chosen]}
           </p>
-          <button
-            type="button"
-            className="tp-cta home-press"
-            onClick={() => leave(() => onPick(chosen))}
-          >
-            {j.pick}
-          </button>
+          <TypewriterCta
+            key={chosen}
+            id={chosen}
+            onPick={() => leave(() => onPick(chosen))}
+          />
         </div>
       )}
     </div>
