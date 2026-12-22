@@ -6,6 +6,7 @@ import "@fontsource/noto-serif-kr/600.css";
 import "./globals.css";
 import { share } from "@/content/copy";
 import { siteUrl } from "@/lib/client/site";
+import { isToss } from "@/lib/client/toss";
 import GoogleAnalytics from "./components/GoogleAnalytics";
 
 // 모든 화면이 공통으로 쓰는 틀.
@@ -43,16 +44,16 @@ export const viewport: Viewport = {
   themeColor: "#121212",
   width: "device-width",
   initialScale: 1,
+  // 토스 미니앱은 두 손가락 확대·축소를 꺼야 한다(출시 체크리스트, 공식 문서 "WebView의 속성 제어하기": maximum-scale=1, user-scalable=no).
+  // 웹에서는 접근성을 위해 확대를 막지 않는다
+  ...(isToss ? { maximumScale: 1, userScalable: false } : {}),
 };
 
+// 글꼴(Pretendard, Noto Serif KR)은 위의 import로 패키지에서 가져온다. 외부 CDN 링크는 두지 않는다
+// (토스 미니앱은 외부 주소에 기대지 않아야 하고, 같은 CSS를 패키지와 CDN에서 두 번 받을 이유가 없다)
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="ko" className="h-full antialiased">
-      <head>
-        {/* 한글 글꼴(Pretendard). 쓰이는 글자 조각만 받아 오는 CSS */}
-        <link rel="preconnect" href="https://cdn.jsdelivr.net" crossOrigin="" />
-        <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
-      </head>
       <body className="min-h-full flex flex-col">
         {children}
         <GoogleAnalytics />

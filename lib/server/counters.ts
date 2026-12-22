@@ -26,6 +26,8 @@ export function kstDate(now: Date): string {
 
 /** 여러 칸을 한 번에 1씩 올리고 올린 뒤의 값을 돌려준다. 실패하면 null(이유는 로그에만) */
 export async function bump(conn: Conn, buckets: [string, Date][], timeoutMs = 4000): Promise<number[] | null> {
+  // 쉰 번에 한 번쯤 기한이 지난 칸을 같이 지운다. 올리는 요청과 나란히 보내서 응답을 늦추지 않는다
+  const sweeping = Math.random() < SWEEP_CHANCE ? sweepExpired(conn) : null;
   try {
     const res = await fetch(`${conn.url}/rest/v1/rpc/increment_counters`, {
       method: "POST",
@@ -41,6 +43,33 @@ export async function bump(conn: Conn, buckets: [string, Date][], timeoutMs = 40
     return Array.isArray(counts) && counts.length === buckets.length ? counts.map(Number) : null;
   } catch (e) {
     console.warn("counter failed:", e instanceof Error ? e.name : "unknown");
+    return null;
+  } finally {
+    await sweeping;
+  }
+}
+
+const SWEEP_CHANCE = 0.02;
+
+/**
+ * 기한이 지난 칸을 DB에서 지운다(delete_expired_counters, supabase/v2/001_setup.sql).
+ * 개인정보 처리방침에 "기한이 지난 값은 지운다"고 적었으므로 실제로 지워야 한다. 실패해도 추천은 막지 않는다
+ */
+export async function sweepExpired(conn: Conn, timeoutMs = 1500): Promise<number | null> {
+  try {
+    const res = await fetch(`${conn.url}/rest/v1/rpc/delete_expired_counters`, {
+      method: "POST",
+      headers: { apikey: conn.key, "content-type": "application/json" },
+      body: "{}",
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!res.ok) {
+      console.warn("sweep failed: http", res.status);
+      return null;
+    }
+    return Number(await res.json());
+  } catch (e) {
+    console.warn("sweep failed:", e instanceof Error ? e.name : "unknown");
     return null;
   }
 }

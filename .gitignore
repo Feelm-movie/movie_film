@@ -13,6 +13,9 @@ build/
 next-env.d.ts
 *.tsbuildinfo
 
+# 토스 앱인토스 묶음 파일 (npm run build:toss가 만든다. 30MB가 넘고 다시 만들 수 있음)
+*.ait
+
 # Vercel
 .vercel
 

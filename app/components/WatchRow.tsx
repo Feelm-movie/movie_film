@@ -5,6 +5,7 @@ import { ExternalLink } from "lucide-react";
 import type { OttId, Provider } from "@/types/api";
 import { copy } from "@/content/copy";
 import { tmdbImage } from "@/lib/client/tmdb";
+import { openExternal } from "@/lib/client/toss";
 import { OTT_LOGO } from "./ottLogos";
 
 type Props = {
@@ -89,6 +90,7 @@ export default function WatchRow({ providers, title, onGo, variant = "row" }: Pr
                   return;
                 }
                 onGo(p);
+                openExternal(e, p.url); // 토스에서는 openURL로 연다. 웹에서는 링크의 새 탭 동작 그대로
               }}
               className={`home-press flex min-h-14 shrink-0 snap-start cursor-pointer items-center gap-3 rounded-full bg-amber pl-2 pr-5 text-black hover:bg-amber-soft lg:w-auto lg:opacity-100 ${
                 many ? "home-nudge w-[82%]" : "w-full"
@@ -168,7 +170,10 @@ function WatchBar({ list, title, onGo }: { list: Provider[]; title: string; onGo
               href={p.url}
               target="_blank"
               rel="noopener noreferrer"
-              onClick={() => onGo(p)}
+              onClick={(e) => {
+                onGo(p);
+                openExternal(e, p.url); // 토스에서는 openURL로 연다. 웹에서는 링크의 새 탭 동작 그대로
+              }}
               className={`home-press flex h-13 cursor-pointer items-center justify-center gap-1.5 overflow-clip rounded-[10px] px-2 py-1 ${slide ? "w-40 shrink-0 snap-start" : "min-w-0 flex-1"} ${
                 i === 0 ? "bg-amber text-black hover:bg-amber-soft" : "bg-surface-2 text-ink"
               }`}
