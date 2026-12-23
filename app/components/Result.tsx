@@ -1,9 +1,11 @@
 "use client";
 
 import { useEffect, useRef, useState, type CSSProperties, type MouseEvent } from "react";
-import { Ban, ChevronDown, ChevronRight, MessageCircle, RefreshCw, Star, ThumbsUp } from "lucide-react";
+import { Ban, ChevronDown, ChevronRight, MessageCircle, RefreshCw, Share2, Star, ThumbsUp } from "lucide-react";
 import type { CommentMood, MovieComment, Provider, RecommendSuccess, ReportReason } from "@/types/api";
 import { copy } from "@/content/copy";
+import { haptic } from "@/lib/client/haptic";
+import { shareMovie, type ShareResult } from "@/lib/client/share";
 import { tmdbImage } from "@/lib/client/tmdb";
 import FeelCard from "./FeelCard";
 import InfoTip from "./InfoTip";
@@ -29,6 +31,8 @@ type Props = {
   onExpand?: () => void;
   /** "의견 남기기"를 눌렀을 때 (GA opinion_click) */
   onOpinion: () => void;
+  /** "이 영화 공유하기"를 눌렀을 때 (GA share_click) */
+  onShare: (movieId: number) => void;
   /** 한줄평 신고 (GA comment_report). 신고 창에서 사유를 골라 보내면 화면은 그 줄을 바로 숨긴다 */
   onReport?: (commentId: number, movieId: number, reason: ReportReason) => void;
 };
@@ -66,7 +70,7 @@ function formatVotes(n: number) {
 // 평점·상영시간은 없을 수 있다. 없으면 그 자리만 빠지고 배치는 그대로다.
 // 그 아래: 고민했던 후보(접어 둠) → 좋아요·싫어요.
 // 관객 반응("먼저 본 사람들")은 서버가 줄 때만(1~3줄) 줄거리 아래에 나온다. 없으면 칸 전체가 빠진다 (PRD 1.10.6).
-export default function Result({ result, hasMyOtt, onGo, onRetry, onFeedback, considered = [], onSwap, onExpand, onOpinion, onReport }: Props) {
+export default function Result({ result, hasMyOtt, onGo, onRetry, onFeedback, considered = [], onSwap, onExpand, onOpinion, onShare, onReport }: Props) {
   const remaining = result.meta.remaining;
   const [open, setOpen] = useState(false);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
@@ -78,6 +82,21 @@ export default function Result({ result, hasMyOtt, onGo, onRetry, onFeedback, co
   const opinionSection = useRef<HTMLElement>(null);
   const inlineUsed = useRef(false);
   const m = result.movie;
+
+  // 공유하기. 공유창이 떠 있는 동안 또 누르면 오류가 나서 끝날 때까지 막는다. 후보로 영화를 바꾸면 안내 글도 사라진다
+  const [shared, setShared] = useState<{ id: number; result: ShareResult } | null>(null);
+  const sharing = useRef(false);
+  const shareNote = shared?.id !== m.id ? "" : shared.result === "copied" ? copy.result.share.copied : shared.result === "failed" ? copy.result.share.failed : "";
+  const share = async () => {
+    if (sharing.current) return;
+    sharing.current = true;
+    haptic("tap");
+    onShare(m.id);
+    setShared(null);
+    const done = await shareMovie(copy.result.share.message(m.title));
+    sharing.current = false;
+    setShared({ id: m.id, result: done });
+  };
 
   const openOpinion = (e: MouseEvent<HTMLButtonElement>) => {
     onOpinion();
@@ -328,6 +347,19 @@ export default function Result({ result, hasMyOtt, onGo, onRetry, onFeedback, co
               )}
             </p>
           )}
+
+          {/* 이 영화 공유하기 (12/23). 복사했거나 실패했을 때만 아래에 한 줄로 알린다. 공유창이 열리면 그 창이 곧 답이다 */}
+          <button
+            type="button"
+            onClick={share}
+            className="home-press mt-4 inline-flex min-h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-2xl border border-white/15 px-4 text-sm font-medium text-ink hover:border-amber/50 hover:text-amber-soft"
+          >
+            <Share2 size={18} aria-hidden />
+            {copy.result.share.button}
+          </button>
+          <p role="status" className={shareNote ? "mt-2 text-center text-sm text-amber-soft" : "sr-only"}>
+            {shareNote}
+          </p>
 
           {/* 서비스 의견 남기기 (v1 시안): 눌렀다는 사실만 GA로 보내고, 쓴 내용은 구글폼으로만 간다.
               넓은 화면에서 폼이 펼쳐지면 이 글자 버튼은 접혀 사라진다(같은 자리에 폼이 온다). 접혀 있는 동안에는 눌리지도, 초점이 가지도 않는다 */}

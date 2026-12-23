@@ -328,6 +328,7 @@ export const GA_EVENTS = [
   'feedback_like',     // emotion·direction·recommendation_id·movie_id (12/12부터 direction·recommendation_id)
   'feedback_dislike',  // 위와 같다
   'retry_click',       // rec_index·emotion·direction·recommendation_id·movie_id (12/12부터 뒤 세 값)
+  'share_click',       // "이 영화 공유하기" 버튼 클릭 (12/23). movie_id. 누구에게 보냈는지는 알 수 없고 보내지 않는다
   'opinion_click',     // "의견 남기기" 버튼 클릭. 같이 보내는 값 없음 (측정 계획서 v0.2 4-6)
   'watched_click',
   // 만족도 카드 이벤트 셋은 12/12부터 그 영화를 추천받았을 때의 recommendation_id·emotion·direction도 보낸다(그 전에 보러 가기를 누른 영화는 값이 없다)
