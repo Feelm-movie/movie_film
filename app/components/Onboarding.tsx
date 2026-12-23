@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { copy } from "@/content/copy";
 import {
@@ -72,6 +72,8 @@ function Typed({
     </span>
   );
 }
+
+const noSubscribe = () => () => {}; // document.body는 바뀌지 않아 지켜볼 것이 없다
 
 export default function Onboarding({ onDone }: { onDone: () => void }) {
   const o = copy.ott.onboard;
@@ -157,8 +159,7 @@ export default function Onboarding({ onDone }: { onDone: () => void }) {
   };
 
   // 첫 화면 안쪽은 움직임(transform) 때문에 fixed가 화면 전체를 덮지 못해서, body 바로 아래에 그린다
-  const [host, setHost] = useState<HTMLElement | null>(null);
-  useEffect(() => setHost(document.body), []);
+  const host = useSyncExternalStore<HTMLElement | null>(noSubscribe, () => document.body, () => null); // 서버에서는 body가 없어 그리지 않는다
   if (!host) return null;
 
   // 2장면에서 보여 주는 칩은 실제 화면의 문구를 그대로 쓴다. 문구를 고치면 여기도 같이 바뀐다
