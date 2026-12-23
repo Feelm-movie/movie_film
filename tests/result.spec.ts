@@ -58,11 +58,13 @@ test.describe("결과 화면의 빈 값 처리", () => {
     expect(await overflowsSideways(page)).toBe(false);
   });
 
-  test("볼 수 있는 곳이 여러 곳이면 모두 보러 가기로 나오고, 개수를 알려 준다", async ({ page }) => {
+  test("볼 수 있는 곳이 여러 곳이면 모두 보러 가기로 나온다. PC에서는 개수도 알려 준다", async ({ page }) => {
     await mockApi(page, { recommend: recommendOk({ providers: [provider("netflix"), provider("wavve"), provider("watcha")] }) });
     await goToResult(page);
-    await expect(page.locator('section a[target="_blank"]')).toHaveCount(3);
-    await expect(page.getByText(`3${copy.result.watch.count}`)).toBeVisible();
+    // 폰은 화면 아래 막대, PC는 카드 아래 줄을 쓴다. 둘 다 그려 두고 하나만 보이므로 보이는 것만 센다(12/10)
+    await expect(page.locator('section a[target="_blank"]').filter({ visible: true })).toHaveCount(3);
+    // 개수 글자는 PC에만 있다. 폰 막대는 점으로 알려 준다
+    if (test.info().project.name === "pc") await expect(page.getByText(`3${copy.result.watch.count}`)).toBeVisible();
     await expect(page.getByRole("link", { name: new RegExp(`${copy.ott.names.wavve}${copy.result.watch.go}`) })).toHaveAttribute("href", "https://example.com/watch/wavve");
     expect(await overflowsSideways(page)).toBe(false);
   });
@@ -235,7 +237,7 @@ test.describe("한줄평 (먼저 본 사람들)", () => {
     await expect(dialog).toBeHidden();
 
     await expect(box(page).getByRole("listitem")).toHaveCount(2);
-    await expect(box(page).getByText(COMMENTS[0].body)).toHaveCount(0);
+    await expect(box(page).getByRole("listitem").filter({ hasText: COMMENTS[0].body })).toHaveCount(0); // 닫힌 신고 창에는 마지막 글이 남아 있어 목록만 본다
     await expect(box(page).getByRole("status")).toHaveText(copy.result.reported);
     await expect.poll(() => sent).toEqual([{ comment_id: 1, reason: "spoiler" }]);
     // 신고 버튼도 누르는 곳이 44px 이상이다
@@ -250,7 +252,9 @@ test.describe("한줄평 (먼저 본 사람들)", () => {
     await tip(page).click();
     await expect(source(page)).toBeVisible();
     expect(await overflowsSideways(page)).toBe(false);
-    expect((await source(page).boundingBox())!.x).toBeGreaterThanOrEqual(0);
+    const bubble = (await source(page).boundingBox())!;
+    expect(bubble.x).toBeGreaterThanOrEqual(0);
+    expect(bubble.x + bubble.width).toBeLessThanOrEqual(page.viewportSize()!.width);
 
     await page.getByText(copy.result.reason, { exact: true }).click();
     await expect(source(page)).toBeHidden();
@@ -279,7 +283,7 @@ test.describe("한줄평 (먼저 본 사람들)", () => {
       await mockApi(page, { recommend: recommendOk(movie) });
       await goToResult(page);
       await page.evaluate(() => document.fonts.ready);
-      return (await page.getByText(copy.result.watch.label).boundingBox())!.y;
+      return (await page.getByRole("region", { name: copy.result.watch.label }).boundingBox())!.y; // 폰은 아래 막대, PC는 카드 아래 줄
     };
     const without = await top({});
     const withNotes = await top({ comments: ["가", "나", "다"].map((ch, i) => ({ id: i + 1, body: ch.repeat(40), mood: "good" as const })) });

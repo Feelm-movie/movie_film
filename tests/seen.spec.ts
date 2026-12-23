@@ -152,11 +152,12 @@ test.describe("최근 추천받은 영화 기억하기 (seen)", () => {
     expect(calls.recommend[1].seen).toEqual([A]);
   });
 
-  test("사용자가 쓴 문장은 저장하지 않는다 (영화 ID와 제목만)", async ({ page }) => {
+  // 예외는 기록(feelm:journal) 하나다. 사용자가 쓴 글을 기기에만 남기는 기능이라(12/21) 빼고 본다
+  test("사용자가 쓴 문장은 기록 말고는 저장하지 않는다 (영화 ID와 제목만)", async ({ page }) => {
     await mockApi(page, inOrder(A));
     await goToResult(page);
 
-    const everything = await page.evaluate(() => JSON.stringify({ ...window.localStorage }) + JSON.stringify({ ...window.sessionStorage }));
+    const everything = await page.evaluate(() => JSON.stringify({ ...window.localStorage, "feelm:journal": undefined }) + JSON.stringify({ ...window.sessionStorage }));
     expect(everything).not.toContain(SENTENCE);
     expect(everything).not.toContain("지쳤");
     for (const item of (await stored(page)) as object[]) expect(Object.keys(item).sort()).toEqual(["id", "title"]);
