@@ -45,14 +45,25 @@ jobs:
           BASE_URL=http://localhost:3210 node --import ./lib/server/__tests__/register.mjs --test lib/server/__tests__/*.test.mjs
 
   screen:
-    name: 화면 (${{ matrix.project }} ${{ matrix.shard }}/2)
+    name: ${{ matrix.name }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        project: [phone, pc]
-        shard: [1, 2]
+        # 3D 타자기를 그리는 기록 테스트는 따로 한 개씩 돌린다. 여기 컴퓨터에는 그래픽 카드가 없어서, 둘이 같이 돌면 서로 느려져 시간 초과가 난다.
+        # 나머지는 "기록이 아닌 것 전부"로 골라, 새 테스트 파일을 만들어도 빠지지 않는다
+        include:
+          - name: 화면
+            id: screen
+            pick: --grep-invert "journal\.spec"
+            workers: 4
+          - name: 기록 3D
+            id: journal
+            pick: --grep "journal\.spec"
+            workers: 1
+    env:
+      PW_CHANNEL: chrome # 이 컴퓨터에 이미 깔린 크롬을 쓴다. 브라우저를 새로 받는 데 14분이 걸린 적이 있다
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -60,13 +71,12 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: npx playwright install --with-deps --only-shell chromium
-      - name: 화면 테스트
-        run: npx playwright test -c tests --project=${{ matrix.project }} --shard=${{ matrix.shard }}/2 --workers=2 --output=test-results
+      - name: 테스트
+        run: npx playwright test -c tests ${{ matrix.pick }} --workers=${{ matrix.workers }} --output=test-results
       - name: 실패한 화면 남기기
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: screen-${{ matrix.project }}-${{ matrix.shard }}
+          name: ${{ matrix.id }}
           path: test-results
           retention-days: 7
