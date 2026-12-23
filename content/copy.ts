@@ -161,12 +161,16 @@ export const copy = {
     placeholder: "영화를 보고 든 마음을 남겨 보세요",
     save: "종이에 찍기",
     cancel: "그만 쓰기",
+    noteFull: "한 장이 다 찼어요.", // 1500자를 다 채웠을 때 글자 수 앞
     empty: "아직 기록이 없어요.\n오늘 기분을 한 줄 쓰면\n첫 장이 생겨요.",
     privacy: "기록은 이 기기에만 남아요.",
     // 기록 보관: 기기를 바꿀 때 파일로 옮긴다
-    exportFile: "기록 내보내기",
+    exportFile: "기록 전체 내보내기",
     importFile: "기록 가져오기",
-    exported: "기록 파일을 저장했어요. 새 기기에서 가져오면 돼요.",
+    exported:
+      "기록 파일을 저장했어요. 휴대폰을 초기화하기 전에 클라우드나 메일처럼 기기 밖으로 옮겨 두세요.",
+    exportShared:
+      "기록 파일을 내보냈어요. 새 기기에서 기록 가져오기로 되살릴 수 있어요.",
     imported: (n: number) =>
       n > 0 ? `${n}장을 가져왔어요.` : "이미 모두 있는 기록이에요.",
     importFailed: "Feelm 기록 파일이 아니에요.",
@@ -185,7 +189,17 @@ export const copy = {
     shelfTitle: "어떤 타자기로 쓸까요?",
     shelfLabel: "타자기 고르기",
     nextShelf: "다음 책장",
-    posters: "기록한 영화",
+    // 책장의 서랍과 그 안의 기록 목록을 같은 이름으로 부른다(12/23 태오)
+    posters: "보관함",
+    archiveOpen: "보관함 보기",
+    archiveCard: "기록 펼쳐 보기",
+    archiveMonth: (y: number, m: number) => `${y}년 ${m}월`,
+    archiveDay: (d: number) => `${d}일`,
+    sheets: (n: number) => `${n}장`,
+    // 보관함 맨 아래(12/23 태오)
+    archiveNote:
+      "기록은 이 기기에만 있어요.\n휴대폰이나 브라우저를 초기화하면 사라져요.",
+    toShelf: "책장 보기",
     seen: "봤어요",
     // 관람평: 기록과 따로, 영화에 대한 한 줄만 적어 그 영화의 한줄평으로 올린다(12/21 태오). 기록은 가져오지 않는다
     share: "관람평 따로 적어 보기",
@@ -199,8 +213,8 @@ export const copy = {
     shared: "관람평을 올렸어요",
     seenOn: "본 영화",
     postersClose: "포스터 넣기",
-    posterRemoveHint: "꾹 눌러 위로 밀면 서랍에서 빠져요",
-    posterRemoved: (title: string) => `${title} 포스터를 서랍에서 뺐어요`,
+    posterRemoveHint: "꾹 눌러 위로 밀면 보관함에서 빠져요",
+    posterRemoved: (title: string) => `${title} 포스터를 보관함에서 뺐어요`,
     posterEmpty: "아직 남긴 기록이 없어요",
     posterWrite: "기록하러 가기",
     prevShelf: "이전 책장",

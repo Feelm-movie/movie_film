@@ -136,8 +136,10 @@
 .ts-bare .ts-knob-l { left: 0; }
 .ts-bare .ts-knob-r { right: 0; }
 .ts-bare.ts-focused .ts-paper { box-shadow: none; }
-.ts-bare .ts-text { font-size: 15px; }
-.ts-typehint { display: block; line-height: 28px; font-size: 15px; color: rgb(43 38 32 / 0.45); }
+/* 기록 종이 위에서는 그 종이의 잉크와 눌린 글자를 그대로 쓴다 */
+.ts-bare { --ink: #28231d; --ink-soft: #4c4338; }
+.ts-bare .ts-text { font-size: 15px; letter-spacing: 0; text-shadow: var(--press); }
+.ts-typehint { display: block; line-height: 28px; font-size: 15px; color: rgb(40 35 29 / 0.62); }
 
 /* 타자기별 플래튼 (12/21 태오): 고른 타자기의 플래튼 그림(Blender 정면 렌더)이 그려 넣은 레일 자리에 들어가 종이를 문다.
    높이는 그림 비율을 따른다. 캡슐은 플래튼 위쪽 가장자리를 따라 움직이며 찍을 자리를 가리킨다 */

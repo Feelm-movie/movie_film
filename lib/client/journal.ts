@@ -11,7 +11,8 @@ import { todayKey } from "./today";
 export const JOURNAL_KEY = "feelm:journal";
 const MAX_PAGES = 400; // 1년 넘게 매일 써도 남는다
 export const MOOD_MAX = 200;
-export const NOTE_MAX = 300;
+export const NOTE_MAX = 1500; // 12/23 태오: 300자에서 늘렸다
+export const NOTE_COUNT_FROM = 1400; // 여기부터 적은 글자 수를 보여 준다
 
 export type JournalAfter = "bad" | "okay" | "good";
 export type JournalMovie = { id: number; title: string; poster: string | null };
@@ -92,6 +93,12 @@ export function journalMovies(pages: JournalPage[] = loadJournal()): { id: numbe
     if (m) out.push({ id: m.id, title: m.title });
   }
   return out;
+}
+
+/** 그 영화가 찍힌 장. 같은 영화를 다시 보기로 하면 빈 장이 새로 생기므로, 글을 남긴 장 가운데 가장 최근 것을 먼저 찾는다 */
+export function pageOfMovie(pages: JournalPage[], movieId: number) {
+  const mine = pages.filter((p) => p.movie?.id === movieId).reverse();
+  return mine.find((p) => p.note) ?? mine[0];
 }
 
 export function loadJournal(): JournalPage[] {
@@ -201,6 +208,13 @@ export function writeNote(id: string, note: string, now = new Date()) {
 }
 
 /** 종이 위에 보일 날짜: 2026. 12. 21. 월요일 */
+/** 잉크 자국(ink.webp)을 어디서부터 댈지. 장마다 달라서 옅은 글자가 늘 같은 자리에 오지 않고, 같은 장은 언제 봐도 같다 */
+export function inkSpot(id: string): [number, number] {
+  let h = 2166136261;
+  for (const ch of id) h = Math.imul(h ^ ch.codePointAt(0)!, 16777619) >>> 0;
+  return [h % 320, (h >>> 12) % 320];
+}
+
 export function paperDate(day: string) {
   const [y, m, d] = day.split("-").map(Number);
   const w = "일월화수목금토"[new Date(Date.UTC(y, m - 1, d)).getUTCDay()];

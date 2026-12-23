@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import { copy } from "@/content/copy";
-import { tmdbImage } from "@/lib/client/tmdb";
+import { pixelImage, tmdbImage } from "@/lib/client/tmdb";
 
 type Props = {
   title: string;
@@ -63,7 +63,7 @@ function usePosterTint(posterPath: string | undefined) {
         // 색을 읽지 못하면 기본색 그대로
       }
     };
-    img.src = tmdbImage(posterPath, "w92");
+    img.src = pixelImage(tmdbImage(posterPath, "w92"));
     return () => {
       alive = false;
     };

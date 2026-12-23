@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { ChevronLeft, ChevronRight, Volume2, VolumeX } from "lucide-react";
 import { copy } from "@/content/copy";
 import { track } from "@/lib/client/analytics";
+import { exportTextFile } from "@/lib/client/exportFile";
 import { haptic } from "@/lib/client/haptic";
 import { sendComment } from "@/lib/client/api";
 import { COMMENT_MAX, COMMENT_MIN, type CommentMood } from "@/types/api";
@@ -21,8 +22,11 @@ import {
   type DrawerMovie,
 } from "@/lib/client/drawer";
 import {
+  NOTE_COUNT_FROM,
+  inkSpot,
   NOTE_MAX,
   loadJournal,
+  pageOfMovie,
   paperDate,
   writeNote,
   writeResult,
@@ -52,9 +56,11 @@ import {
   saveTypeSoundOn,
   typeSoundFor,
 } from "@/lib/client/typeSound";
+import JournalArchive from "./JournalArchive";
 import TypeSheet from "./TypeSheet";
 import ShelfScene, { type ShelfPoster } from "./ShelfScene";
 import TypewriterPick from "./TypewriterPick";
+import "@/app/fonts/record/record.css"; // 기록 글씨
 import "./journal.css";
 
 // 기록 (12/21 태오, Platen 참고): 날짜마다 종이 한 장을 옆으로 넘겨 본다.
@@ -95,7 +101,9 @@ export default function Journal({
   const [typewriter, setTypewriter] = useState<TypewriterId | null>(() =>
     loadTypewriter(),
   );
-  const [stage, setStage] = useState<"intro" | "shelf" | "write">("intro");
+  const [stage, setStage] = useState<"intro" | "shelf" | "write" | "archive">(
+    "intro",
+  );
   // 측정: 기록 탭에 얼마나 들어오고 얼마나 머무는지만 본다(쓴 글은 보내지 않는다)
   const visit = useRef({ picked: false, wrote: false });
   useEffect(() => {
@@ -123,18 +131,13 @@ export default function Journal({
   // 기록 보관: 파일로 내보내고 가져온다(파일은 이 기기에만 생기고 어디로도 보내지 않는다)
   const [backup, setBackup] = useState("");
   const picker = useRef<HTMLInputElement>(null);
-  const exportFile = () => {
+  const exportFile = async () => {
     const text = exportJournal(drawer);
     if (!text) return;
-    const url = URL.createObjectURL(
-      new Blob([text], { type: "application/json" }),
-    );
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `feelm-journal-${today}.json`;
-    a.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    setBackup(j.exported);
+    haptic("tap");
+    const done = await exportTextFile(text, `feelm-journal-${today}`);
+    if (done === "cancelled") return;
+    setBackup(done === "shared" ? j.exportShared : j.exported);
     track("journal_export");
   };
   const importFile = async (file: File | undefined) => {
@@ -244,8 +247,44 @@ export default function Journal({
     if (!slot) return void (r.scrollLeft = r.scrollWidth);
     r.scrollLeft = slot.offsetLeft - (r.clientWidth - slot.offsetWidth) / 2;
     setActive(at);
+    // 관람평을 적으러 왔으면 적는 칸이 보이게 종이를 내린다
+    const paper = slot.querySelector<HTMLElement>(".jr-paper");
+    const box = paper?.querySelector<HTMLElement>(".jr-share-box");
+    if (paper && box)
+      paper.scrollTop +=
+        box.getBoundingClientRect().top - paper.getBoundingClientRect().top - 24;
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 단계가 바뀔 때만 자리를 잡는다
   }, [stage]);
+
+  // 보관함: 글을 남긴 장만 모아 본다. 책장의 서랍이나 뒤집은 포스터에서 들어온다
+  const written = saved.filter((p) => p.note);
+  const [archiveAt, setArchiveAt] = useState<string | null>(null);
+  const [archiveLeaving, setArchiveLeaving] = useState(false);
+  const openArchive = written.length
+    ? (id?: string) => {
+        setWriting(null);
+        setArchiveAt(id ?? null);
+        setStage("archive");
+      }
+    : undefined;
+  const archiveToShelf = () => {
+    if (archiveLeaving) return;
+    haptic("tap");
+    setArchiveLeaving(true);
+    window.setTimeout(() => {
+      setArchiveLeaving(false);
+      setStage("shelf");
+    }, 160);
+  };
+  // 보관함에서 원래 종이로 간다. 누른 그 순간에 바로 바꿔야 폰 키보드가 올라온다
+  const toPaper = (p: JournalPage) => {
+    if (!typewriter) {
+      saveTypewriter(FIRST_TYPEWRITER);
+      setTypewriter(FIRST_TYPEWRITER);
+    }
+    jump.current = p.id;
+    setStage("write");
+  };
 
   const close = () => {
     if (closing) return;
@@ -254,7 +293,9 @@ export default function Journal({
   };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) =>
-      e.key === "Escape" && !writing && close();
+      e.key === "Escape" &&
+      !writing &&
+      (stage === "archive" ? archiveToShelf() : close());
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   });
@@ -358,12 +399,13 @@ export default function Journal({
   const shelfPosters: ShelfPoster[] = [];
   for (const m of drawer) {
     if (!m.poster || shelfPosters.length >= DRAWER_SHOWN) continue;
-    const page = [...saved].reverse().find((p) => p.movie?.id === m.id);
+    const page = pageOfMovie(saved, m.id);
     shelfPosters.push({
       src: tmdbImage(m.poster, "w342"),
       title: m.title,
       id: m.id,
       movieId: m.id,
+      page: page?.id,
       day: page?.day,
       mood: page?.mood,
       note: page?.note,
@@ -377,11 +419,12 @@ export default function Journal({
       !shelfPosters.some((x) => x.src === src)
     ) {
       // 기본으로 꽂아 둔 영화도 기록을 남긴 장이 있으면 뒷면에 보이고, 없으면 기록하러 갈 수 있다
-      const page = [...saved].reverse().find((p) => p.movie?.id === f.id);
+      const page = pageOfMovie(saved, f.id);
       shelfPosters.push({
         src,
         title: f.title,
         movieId: f.id,
+        page: page?.id,
         day: page?.day,
         mood: page?.mood,
         note: page?.note,
@@ -404,7 +447,12 @@ export default function Journal({
       }
     >
       <header className="jr-top">
-        <h2 className="jr-title">{j.title}</h2>
+        <h2 className="jr-title">
+          {stage === "archive" ? j.posters : j.title}
+        </h2>
+        {stage === "archive" && (
+          <span className="jr-count">{j.sheets(written.length)}</span>
+        )}
         {stage === "write" && pages.length > 1 && (
           <span className="jr-count">{j.page(active + 1, pages.length)}</span>
         )}
@@ -428,12 +476,13 @@ export default function Journal({
             )}
           </button>
         )}
-        {stage === "write" && (
+        {(stage === "write" || stage === "archive") && (
           <button
             type="button"
             className="jr-change home-press"
-            aria-label={j.change}
+            aria-label={stage === "archive" ? j.toShelf : j.change}
             onClick={() => {
+              if (stage === "archive") return archiveToShelf();
               setWriting(null);
               setStage("shelf");
             }}
@@ -451,13 +500,31 @@ export default function Journal({
         )}
       </header>
 
-      {stage !== "write" ? (
+      {stage === "archive" ? (
+        <JournalArchive
+          pages={written}
+          start={archiveAt}
+          shared={shared}
+          leaving={archiveLeaving}
+          backup={backup}
+          onExport={exportFile}
+          onEdit={(p) => {
+            startWrite(p);
+            toPaper(p);
+          }}
+          onShare={(p) => {
+            openShare(p);
+            toPaper(p);
+          }}
+        />
+      ) : stage !== "write" ? (
         no3d ? (
           <TypewriterPick
             key={stage}
             start={stage}
             current={typewriter}
             posters={shelfPosters.map((p) => p.src)}
+            onArchive={openArchive}
             onPick={(id) => {
               picked(id);
               saveTypewriter(id);
@@ -476,6 +543,7 @@ export default function Journal({
             start={stage}
             current={typewriter}
             posters={shelfPosters}
+            onArchive={openArchive}
             onPosterRemove={(p) => {
               // 기록은 그대로 두고 서랍에서만 뺀다
               if (p.id !== undefined) {
@@ -489,8 +557,7 @@ export default function Journal({
               const movieId = p.movieId;
               if (movieId === undefined) return;
               let list = saved;
-              const find = () =>
-                [...list].reverse().find((x) => x.movie?.id === movieId);
+              const find = () => pageOfMovie(list, movieId);
               let page = find();
               if (!page) {
                 const poster =
@@ -570,7 +637,12 @@ export default function Journal({
                         startWrite(p);
                     }}
                     style={
-                      { "--tilt": `${i % 2 ? 0.7 : -0.6}deg` } as CSSProperties
+                      {
+                        "--tilt": `${i % 2 ? 0.7 : -0.6}deg`,
+                        "--ink-at": inkSpot(p.id)
+                          .map((v) => `${v}px`)
+                          .join(" "),
+                      } as CSSProperties
                     }
                   >
                     <p className="jr-date jr-type" style={line(0)}>
@@ -702,6 +774,12 @@ export default function Journal({
                                 </span>
                               }
                             />
+                            {draft.length >= NOTE_COUNT_FROM && (
+                              <p className="jr-left tabular-nums" role="status">
+                                {draft.length >= NOTE_MAX && `${j.noteFull} `}
+                                {draft.length} / {NOTE_MAX}
+                              </p>
+                            )}
                             <button
                               type="button"
                               className="jr-btn jr-btn-ghost home-press"
@@ -905,7 +983,7 @@ export default function Journal({
             <input
               ref={picker}
               type="file"
-              accept="application/json,.json"
+              accept="application/json,.json,text/plain,.txt"
               className="sr-only"
               tabIndex={-1}
               aria-label={j.importFile}

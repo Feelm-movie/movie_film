@@ -1,6 +1,12 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+} from "react";
 import { copy } from "@/content/copy";
 import TypewriterCta from "./TypewriterCta";
 import { loadTypeSoundOn, playTypeSound } from "@/lib/client/typeSound";
@@ -8,7 +14,11 @@ import { DRAWER_SHOWN } from "@/lib/client/drawer";
 import meta from "@/lib/client/shelfScene.json";
 import { track } from "@/lib/client/analytics";
 import { haptic } from "@/lib/client/haptic";
-import { Lock } from "lucide-react";
+import { pixelImage } from "@/lib/client/tmdb";
+import { ChevronLeft, Lock } from "lucide-react";
+import { inkSpot } from "@/lib/client/journal";
+import inkImage from "./ink.webp";
+import paperImage from "./paper.webp";
 import {
   FIRST_TYPEWRITER,
   TYPEWRITERS,
@@ -42,6 +52,8 @@ type Spot = Rect & { id: TypewriterId | "posters" };
 export type ShelfPoster = {
   src: string;
   title: string;
+  /** 그 기록이 적힌 장의 id. 보관함에서 그 장을 펼칠 때 쓴다 */
+  page?: string;
   day?: string;
   mood?: string;
   note?: string;
@@ -80,6 +92,7 @@ export default function ShelfScene({
   posters = [],
   onPosterRemove,
   onPosterWrite,
+  onArchive,
   onPick,
   onFail,
 }: {
@@ -92,6 +105,8 @@ export default function ShelfScene({
   onPosterRemove?: (p: ShelfPoster) => void;
   /** 뒤집은 포스터에 남긴 기록이 없을 때 "기록하러 가기"를 눌렀다 */
   onPosterWrite?: (p: ShelfPoster) => void;
+  /** 보관함(남긴 기록 목록)을 연다. id를 주면 그 장을 펼친 채로 연다. 남긴 기록이 없으면 주지 않는다 */
+  onArchive?: (id?: string) => void;
   onPick: (id: TypewriterId) => void;
   /** 3D를 그릴 수 없는 기기에서는 부모가 그림 방식으로 바꾼다 */
   onFail: () => void;
@@ -109,6 +124,8 @@ export default function ShelfScene({
   // 포스터 칸: 누르면 서랍에서 포스터가 펼쳐지고(fan), 한 장을 누르면 뒤집혀 뒷면의 기록이 보인다(flip)
   const [fan, setFan] = useState(false);
   const [flip, setFlip] = useState(-1);
+  // 마지막으로 뒤집은 포스터. 카드를 되돌린 뒤에도 버튼이 사라지는 동안 글자를 붙들고 있는다
+  const [faced, setFaced] = useState<ShelfPoster | null>(null);
   const [cards, setCards] = useState<{ spread: Rect[]; focus: Rect } | null>(
     null,
   );
@@ -491,7 +508,7 @@ export default function ShelfScene({
         group.visible = false; // 그림이 오면 보인다
         world.add(group);
         tex.load(
-          info.src,
+          pixelImage(info.src),
           (t) => {
             if (dead) return;
             t.colorSpace = THREE.SRGBColorSpace;
@@ -531,13 +548,34 @@ export default function ShelfScene({
         cv.height = H;
         const g = cv.getContext("2d")!;
         const serif =
-          getComputedStyle(document.documentElement)
+          getComputedStyle(el)
             .getPropertyValue("--font-serif")
             .trim() || "serif";
-        await document.fonts.load(`32px ${serif}`).catch(() => {});
+        // 글씨 조각은 적을 글자를 알려 줘야 그 조각이 내려온다. 종이 그림도 함께 기다린다
+        const words = [
+          c.info.title,
+          c.info.mood,
+          c.info.note,
+          c.info.day,
+          j.mood,
+          j.after,
+          j.posterEmpty,
+        ].join(" ");
+        const paper = new Image();
+        paper.src = paperImage.src;
+        const ink = new Image();
+        ink.src = inkImage.src;
+        await Promise.all([
+          document.fonts.load(`32px ${serif}`, words).catch(() => {}),
+          paper.decode().catch(() => {}),
+          ink.decode().catch(() => {}),
+        ]);
         if (dead) return;
-        g.fillStyle = "#f3ecdf";
-        g.fillRect(0, 0, W, H);
+        // 글자는 종이를 깔기 전에 찍는다. 오른쪽 아래 턱에 빛이 걸려 눌린 것처럼 보인다
+        g.shadowColor = "rgba(255,252,244,0.85)";
+        g.shadowOffsetX = 1;
+        g.shadowOffsetY = 2;
+        g.shadowBlur = 1;
         g.textBaseline = "top";
         const wrap = (text: string, y: number, lh: number, max: number) => {
           let line = "";
@@ -562,12 +600,12 @@ export default function ShelfScene({
         const { info } = c;
         let y = M;
         if (info.day) {
-          g.fillStyle = "#6f6558";
+          g.fillStyle = "#1f1a14";
           g.font = `26px ${serif}`;
           g.fillText(info.day.replaceAll("-", ". ") + ".", M, y);
           y += 48;
         }
-        g.fillStyle = "#2b2620";
+        g.fillStyle = "#16120d";
         g.font = `600 42px ${serif}`;
         y = wrap(info.title, y, 56, 2) + 14;
         g.strokeStyle = "rgba(43,38,32,0.25)";
@@ -578,21 +616,39 @@ export default function ShelfScene({
         g.stroke();
         y += 34;
         const part = (label: string, text: string, max: number) => {
-          g.fillStyle = "#6f6558";
+          g.fillStyle = "#1f1a14";
           g.font = `600 24px ${serif}`;
           g.fillText(label, M, y);
           y += 40;
-          g.fillStyle = "#2b2620";
+          g.fillStyle = "#16120d";
           g.font = `33px ${serif}`;
           y = wrap(text, y, 50, max) + 30;
         };
         if (info.mood) part(j.mood, info.mood, 4);
         if (info.note) part(j.after, info.note, 8);
         if (!info.mood && !info.note) {
-          g.fillStyle = "#6f6558";
+          g.fillStyle = "#1f1a14";
           g.font = `30px ${serif}`;
           wrap(j.posterEmpty, y + 10, 46, 3);
         }
+        g.shadowColor = "transparent";
+        // 잉크가 덜 묻은 자리를 덜어 내고, 그 아래에 종이를 깐다
+        if (ink.naturalWidth) {
+          const [ix, iy] = inkSpot(`${info.title}${info.day ?? ""}`);
+          g.globalCompositeOperation = "destination-in";
+          g.fillStyle = g.createPattern(ink, "repeat")!;
+          g.save();
+          g.translate(-ix, -iy);
+          g.fillRect(ix, iy, W, H);
+          g.restore();
+        }
+        g.globalCompositeOperation = "destination-over";
+        if (paper.naturalWidth) {
+          g.drawImage(paper, 0, 0, W, W);
+          g.drawImage(paper, 0, W, W, W);
+        }
+        g.fillStyle = "#d2c6b4";
+        g.fillRect(0, 0, W, H);
         const t = new THREE.CanvasTexture(cv);
         t.colorSpace = THREE.SRGBColorSpace;
         t.anisotropy = 8;
@@ -1442,6 +1498,7 @@ export default function ShelfScene({
                     if (ate.current) return;
                     const next = on ? -1 : i;
                     setFlip(next);
+                    if (next >= 0) setFaced(shown[next]);
                     api.current?.flip(next);
                   }}
                 />
@@ -1450,21 +1507,6 @@ export default function ShelfScene({
             {hint && flip < 0 && shown.length > 0 && (
               <p className="tp-fan-hint">{j.posterRemoveHint}</p>
             )}
-            {/* 뒤집은 포스터에 남긴 기록이 없으면 그 영화의 종이로 바로 가는 길을 둔다(12/22 태오). 기본으로 꽂아 둔 영화도 같다 */}
-            {flip >= 0 &&
-              shown[flip] &&
-              !shown[flip].note &&
-              shown[flip].movieId !== undefined &&
-              onPosterWrite && (
-                <button
-                  type="button"
-                  key={shown[flip].movieId}
-                  className="tp-card-write home-press"
-                  onClick={() => onPosterWrite(shown[flip])}
-                >
-                  {j.posterWrite}
-                </button>
-              )}
             <p className="tp-card-text tp-card-gone" role="status">
               {removed}
             </p>
@@ -1479,6 +1521,45 @@ export default function ShelfScene({
                   : `${shown[flip].title}. ${j.posterEmpty}`)}
             </p>
           </>
+        )}
+        {/* 뒤집은 포스터의 버튼: 남긴 기록이 있으면 보관함의 그 기록으로, 없으면 그 영화의 종이로 간다(12/22, 12/23 태오).
+            기본으로 꽂아 둔 영화도 같다. 카드가 돌아가면 짧게 사라진다 */}
+        {faced &&
+          (faced.note
+            ? faced.page && onArchive
+            : faced.movieId !== undefined && onPosterWrite) && (
+            <button
+              type="button"
+              className="tp-card-write home-press"
+              data-on={(fan && flip >= 0) || undefined}
+              onClick={() => {
+                if (!faced.note) return onPosterWrite?.(faced);
+                haptic("tap");
+                leave(() => onArchive?.(faced.page));
+              }}
+            >
+              {faced.note ? j.archiveCard : j.posterWrite}
+            </button>
+          )}
+        {/* 펼친 포스터 바로 아래(12/23 태오). 접히거나 한 장을 뒤집으면 짧게 사라진다 */}
+        {onArchive && cards && cards.spread.length > 0 && (
+          <button
+            type="button"
+            className="tp-archive home-press"
+            data-on={(fan && flip < 0) || undefined}
+            data-hint={hint || undefined}
+            style={
+              {
+                "--low": `${Math.max(...cards.spread.map((r) => r.y + r.h))}px`,
+              } as CSSProperties
+            }
+            onClick={() => {
+              haptic("tap");
+              leave(() => onArchive());
+            }}
+          >
+            {j.archiveOpen}
+          </button>
         )}
         {/* 살펴보기: 화면 어디서든 끌면 타자기가 돈다. 타자기를 누르면 눌리고, 밖을 누르면 물러난다 */}
         {zoom && (
@@ -1542,6 +1623,19 @@ export default function ShelfScene({
           </div>
         </>
       )}
+      {/* 밖을 누르면 물러난다는 것을 모르는 사람을 위해 글자로도 길을 둔다(12/23) */}
+      <button
+        type="button"
+        className="tp-toshelf home-press"
+        data-on={zoom || undefined}
+        onClick={() => {
+          haptic("tap");
+          back();
+        }}
+      >
+        <ChevronLeft size={18} aria-hidden />
+        {j.toShelf}
+      </button>
       {zoom && (
         <div className="tp-detail">
           <p className="tp-chosen" aria-live="polite">

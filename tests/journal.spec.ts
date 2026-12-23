@@ -201,7 +201,7 @@ test.describe("기록", () => {
       .poll(() => platen.evaluate((e: HTMLImageElement) => e.naturalWidth))
       .toBeGreaterThan(0);
     // 여러 줄을 써도 지금 치는 줄은 플래튼 바로 위에 온전히 보인다(앞줄이 위로 올라간다)
-    // 쓰는 자리가 여덟 줄쯤으로 넓어져서(12/22) 그보다 길게 써야 넘친다. 기록은 300자까지다
+    // 쓰는 자리가 여덟 줄쯤으로 넓어져서(12/22) 그보다 길게 써야 넘친다. 기록은 1500자까지다
     await box.fill("가나다라마바사 ".repeat(37));
     await expect
       .poll(() =>
@@ -217,6 +217,17 @@ test.describe("기록", () => {
         }),
       )
       .toBe(true);
+    // 1500자에서 멈추고, 다 찼다고 알려 준다. 그래도 치는 줄은 플래튼 위에 있다
+    const kept = await box.inputValue();
+    await expect(jr.locator(".jr-left")).toHaveCount(0);
+    await box.fill("가".repeat(1499));
+    await box.press("End");
+    await box.pressSequentially("나다");
+    expect((await box.inputValue()).length).toBe(1500);
+    await expect(jr.locator(".jr-left")).toHaveText(
+      `${copy.journal.noteFull} 1500 / 1500`,
+    );
+    await box.fill(kept);
     // 글 중간을 고치러 커서를 옮기면 캡슐이 그 자리를 따라가고, 그 줄이 플래튼 위로 내려온다
     const capsuleX = () =>
       jr.locator(".ts-capsule").evaluate((e) => e.getBoundingClientRect().x);
@@ -355,6 +366,8 @@ test.describe("기록", () => {
     await expect(page.getByText(j.page(3, 4))).toBeVisible();
     await expect(page.locator(".jr-on").getByText("“셋째 날”")).toBeVisible();
     // 넘기는 움직임이 끝나면 종이가 화면 안에 있다(넘기는 도중에는 옆에 걸쳐 있으므로 멈출 때까지 기다린다)
+    // 움직임 줄이기에서는 옆 종이도 기울이지 않으므로, 기울기는 보통 설정에서 잰다
+    await page.emulateMedia({ reducedMotion: "no-preference" });
     const vp = page.viewportSize()!;
     await expect(async () => {
       const box = (await page.locator(".jr-on").boundingBox())!;
@@ -363,6 +376,21 @@ test.describe("기록", () => {
       expect(box.x).toBeGreaterThanOrEqual(edge);
       expect(box.x + box.width).toBeLessThanOrEqual(vp.width - edge);
       if (edge === 0) expect(box.width).toBeGreaterThanOrEqual(vp.width - 1);
+      // 웹에서는 폰 폭에 묶이지 않고 화면의 30~40%를 쓴다(12/23 태오)
+      if (vp.width >= 1280) {
+        expect(box.width / vp.width).toBeGreaterThan(0.3);
+        expect(box.width / vp.width).toBeLessThan(0.4);
+        // 가운데 종이는 반듯하고 옆 종이만 기운다
+        const tilt = await page
+          .locator(".jr-paper")
+          .evaluateAll((l) =>
+            l.map((e) => [
+              e.classList.contains("jr-on"),
+              Math.abs(new DOMMatrix(getComputedStyle(e).transform).b) > 0.001,
+            ]),
+          );
+        for (const [on, leans] of tilt) expect(leans).toBe(!on);
+      }
       expect(box.y + box.height).toBeLessThanOrEqual(vp.height);
     }).toPass({ timeout: 5000 });
   });

@@ -1,4 +1,4 @@
-import { tmdbImage } from "@/lib/client/tmdb";
+import { pixelImage, tmdbImage } from "@/lib/client/tmdb";
 
 // 포스터에서 눈에 띄는 색 세 개를 뽑는다 (만족도 카드 뒤의 빛, 12/3 태오)
 // - 작은 포스터(w92)를 16×24로 줄여 픽셀마다 색상(hue)을 12칸으로 나눠 모으고, 채도가 높은 칸 순서로 세 개를 고른다
@@ -97,6 +97,6 @@ export function readPalette(posterPath: string): Promise<string[] | null> {
         done(null);
       }
     };
-    img.src = tmdbImage(posterPath, "w92");
+    img.src = pixelImage(tmdbImage(posterPath, "w92"));
   });
 }
