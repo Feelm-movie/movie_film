@@ -91,6 +91,9 @@ export default function AboutPage() {
             <Link href="/" className={pillLink}>
               {about.start}
             </Link>
+            <Link href="/mood" className={pillLink}>
+              {about.moodLink}
+            </Link>
           </p>
         </footer>
       </div>
