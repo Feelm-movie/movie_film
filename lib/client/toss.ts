@@ -149,16 +149,20 @@ export function openExternal(e: { preventDefault: () => void }, url: string) {
 
 // ── 공유하기 ──
 // 앱 안 공유는 토스 공유 링크로만 한다. 토스 밖에서 이 링크로 들어온 사람은 콘솔의 "자연 유입 방문자"에 들어간다(공식 문서 "인앱 광고 > 자연 유입 방문자 늘리기").
-// 링크를 받은 사람은 첫 화면으로 들어온다. 미리보기 이미지는 따로 넘기지 않아서 토스가 만든 기본 카드가 보인다.
+// 링크를 받은 사람은 첫 화면으로 들어온다.
 
 const TOSS_APP_LINK = "intoss://feelm"; // apps-in-toss.config.ts의 appName과 같아야 한다
+// 메신저에서 링크와 같이 보이는 그림(1200×600, 원본은 Figma "12/22 앱인토스 스크린샷"). 토스 서버가 가져가야 해서 운영 주소의 https 전체 주소로 넘긴다.
+// 메신저가 그림을 오래 기억하므로, 그림을 바꿀 때는 파일 이름도 바꾼다
+const SHARE_IMAGE = `${process.env.NEXT_PUBLIC_API_BASE ?? ""}/images/share-toss.jpg`;
 
 /** 글 뒤에 토스 공유 링크를 붙여 공유창을 연다. 공유창을 못 열면 false */
 export async function tossShare(text: string): Promise<boolean> {
   try {
     const sdk = await loadSdk();
     if (!sdk) return false;
-    const link = await sdk.Share.createLink({ path: TOSS_APP_LINK });
+    // 그림을 붙이지 못하더라도 공유는 되게 한다. 그때는 토스가 만든 기본 카드가 보인다
+    const link = await sdk.Share.createLink({ path: TOSS_APP_LINK, ogImageUrl: SHARE_IMAGE }).catch(() => sdk.Share.createLink({ path: TOSS_APP_LINK }));
     await sdk.Share.sendMessage({ message: `${text}\n${link}` });
     return true;
   } catch {
