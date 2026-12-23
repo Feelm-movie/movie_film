@@ -127,6 +127,8 @@ export async function send(page: Page, text = SENTENCE) {
 
 export const input = (page: Page) => page.getByRole("textbox", { name: copy.input.label });
 export const skipButton = (page: Page) => page.getByRole("button", { name: copy.direction.skip });
+/** 방향 칩을 고르면 나오는 "어떤 결의 영화가…" 질문(12/23)을 "알아서 골라 주세요"로 지나간다. 결 자체는 mood.spec.ts에서 본다 */
+export const skipMood = (page: Page) => page.getByRole("button", { name: copy.direction.mood.skip }).click();
 export const retryCard = (page: Page) => page.getByRole("button", { name: copy.result.retry });
 
 /** 질문 하나짜리 화면("어디서 보세요?")에서 고른 것을 그대로 두고 첫 화면으로 넘어간다. 하나도 안 골랐으면 "상관없어요", 골랐으면 "다 골랐어요"다 */

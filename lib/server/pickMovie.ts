@@ -1,5 +1,5 @@
 import "server-only";
-import type { ApiError, DirectionId, EmotionId, OttId, RecommendRequest, RecommendSuccess, Reject } from "@/types/api";
+import type { ApiError, DirectionId, EmotionId, MoodId, OttId, RecommendRequest, RecommendSuccess, Reject } from "@/types/api";
 import { ALWAYS_AVOID, DARK_THEMES, careFor, touchesAny } from "./care";
 import { getComments } from "./comments";
 import { AiError, BudgetError, chatJson } from "./openai";
@@ -45,6 +45,24 @@ const DIRECTION_ASK: Record<DirectionId, string> = {
   vent: "속이 시원해지는 통쾌한 영화",
   think: "보고 나서 여운이 남는 영화",
 };
+
+// 방향을 고른 뒤 한 번 더 물어 고른 영화의 결(12/23, types/api.ts의 MOODS). 화면 문구(content/copy.ts)와 같은 뜻을 영화를 꾸미는 말로 적는다
+const MOOD_ASK: Record<MoodId, string> = {
+  calm: "잔잔하게 흘러가는",
+  cheerful: "유쾌하고 슬며시 웃음이 나는",
+  warm: "마음이 따뜻해지는",
+  flutter: "설레는",
+  heavy: "가슴이 먹먹해지는",
+  dreamy: "꿈결 같고 몽환적인",
+  punchy: "통쾌하고 속이 뚫리는",
+  tense: "긴장감 있고 숨죽이게 되는",
+  eerie: "오싹하고 서늘한",
+};
+
+/** 고른 방향을 풀어 쓴 말. 결을 골랐으면 뒤에 붙인다. 검색 문장(localEngine.ts)과 AI 지시문 양쪽에 같은 말이 들어간다 */
+export function askOf(direction: DirectionId, mood?: MoodId): string {
+  return mood ? `${DIRECTION_ASK[direction]}. 그중에서도 ${MOOD_ASK[mood]} 결의 영화` : DIRECTION_ASK[direction];
+}
 
 // AI에게 알려 줄 OTT 이름 (화면 문구 파일과 따로 둔다: 서버 프롬프트용)
 const OTT_NAME: Record<OttId, string> = {
@@ -103,7 +121,7 @@ async function getCandidates(req: RecommendRequest, avoidThemes: string[], deadl
   const seen = req.seen?.length ? `\n이미 추천한 영화(고르지 않는다): ${req.seen.slice(0, SEEN_PROMPT_MAX).map((s) => s.title).join(", ")}` : "";
   // 싫어요한 영화도 같은 방식: AI가 후보 자리를 낭비하지 않게 미리 알리고, 아래에서 ID로 한 번 더 거른다(설계 문서 "싫어요한 영화는 다시 안 뜨게 하기").
   const disliked = req.disliked?.length ? `\n사용자가 싫다고 한 영화(고르지 않는다): ${req.disliked.map((s) => s.title).join(", ")}` : "";
-  const user = `사용자 문장: ${req.text}\n감정: ${req.emotion_read === false ? NO_EMOTION : req.emotion}\n원하는 것: ${DIRECTION_ASK[req.direction]}${wishLines(req.emotion, req.direction, req.emotion_read !== false, req.direction_skipped === true)}${ott}${seen}${disliked}`;
+  const user = `사용자 문장: ${req.text}\n감정: ${req.emotion_read === false ? NO_EMOTION : req.emotion}\n원하는 것: ${askOf(req.direction, req.mood)}${wishLines(req.emotion, req.direction, req.emotion_read !== false, req.direction_skipped === true)}${ott}${seen}${disliked}`;
   let failure: ApiError = "ai_invalid";
   for (let attempt = 0; attempt < 2; attempt++) {
     const left = deadline - Date.now() - reserveMs;
@@ -144,8 +162,8 @@ export async function pickMovie(req: RecommendRequest, coldStart: boolean, start
   if (local || ragReady()) {
     try {
       rag = local
-        ? await localCandidates(req, DIRECTION_ASK[req.direction], startedAt, deadline, avoid)
-        : await ragCandidates(req, DIRECTION_ASK[req.direction], startedAt, deadline);
+        ? await localCandidates(req, askOf(req.direction, req.mood), startedAt, deadline, avoid)
+        : await ragCandidates(req, askOf(req.direction, req.mood), startedAt, deadline);
     } catch (e) {
       // 예상하지 못한 오류(영화 표가 약속과 다른 모양을 주는 등)로 추천이 멈추면 안 된다. 오류 종류만 남기고 임시 로직으로 넘어간다
       if (local) console.warn("local engine error:", e instanceof Error ? e.message.slice(0, 200) : e); // 데이터 파일 경로·모양 문제를 찾으려고 남긴다(사용자 문장 없음)

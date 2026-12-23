@@ -1,12 +1,6 @@
 "use client";
 
-import {
-  useEffect,
-  useRef,
-  useState,
-  type CSSProperties,
-  type PointerEvent,
-} from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { copy } from "@/content/copy";
 import {
@@ -18,58 +12,113 @@ import {
 import Orb, { type OrbState } from "./Orb";
 import "./onboarding.css";
 
-// 처음 온 사람에게 첫 질문(FirstAsk)보다 먼저 나오는 세 장면짜리 온보딩 (12/21 시안).
-// 1) 기분 칩을 누르면 글자가 오브로 날아가 빨려 들어간다 → 2) 오브 둘레에 방향 칩이 부채꼴로 펼쳐지고 하나를 누른다
-// → 3) 오브에서 카드 5장이 부채처럼 나오고, 손가락이나 마우스로 기울일 수 있다. 4장이 뒤집혀 빠지고 1장이 남는다.
-// 열림과 닫힘 모두 모션을 넣고, 닫힘은 열림보다 짧게 한다(태오 규칙 12/21). 움직임 줄이기 설정이면 옅게 바뀌기만 한다.
-// 4) 마지막으로 나이대와 성별만 고른다(12/22 태오). 둘 다 골라야 시작 버튼이 켜지고, 말하기 싫으면 위의 건너뛰기로 지나간다.
-type Scene = 1 | 2 | 3 | 4;
-type Fly = {
-  text: string;
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-  dx: number;
-  dy: number;
-  go: boolean;
-};
+// 처음 온 사람에게 첫 질문(FirstAsk)보다 먼저 나오는 온보딩.
+// 12/23 태오: 직접 눌러 보며 익히는 방식은 피로하다. 손대지 않아도 저절로 흘러가는 짧은 영상처럼 보여 주되,
+// 실제 화면을 찍은 것이 아니라 앱의 흐름을 따로 모션으로 그린다. 영상 파일이 아니라 코드로 그려서 어느 화면 크기에서도 선명하다.
+// 1) 한 줄이 타자 치듯 적히고 오브로 날아간다 → 2) 방향과 결을 묻고, 손가락 표시가 하나씩 고른다 → 3) 카드 5장이 펼쳐졌다가 1장만 남는다
+// → 4) 그 카드 옆으로 종이가 올라오며 글자가 찍힌다. 네 장면은 저절로 넘어가고, 화면을 누르면 다음 장면으로 바로 간다.
+// 5) 마지막으로 나이대와 성별만 고른다(12/22 태오). 여기서만 멈춰 기다린다. 말하기 싫으면 위의 건너뛰기로 지나간다.
+// 한 장면 안의 박자는 CSS 지연 시간(--d, --t)으로 맞춘다(onboarding.css). 여기서는 장면 길이와 오브 상태만 다룬다.
+type Scene = 1 | 2 | 3 | 4 | 5;
 
+const LAST = 5;
+// 장면 길이. 진행 막대가 차오르는 시간도 같은 값을 쓴다
+const LENGTH: Record<1 | 2 | 3 | 4, number> = {
+  1: 3000,
+  2: 4700,
+  3: 3700,
+  4: 3500,
+};
+// 장면마다 오브 상태가 바뀌는 때. 말이 오브에 닿으면 빨라지고, 답할 때 느려진다
+const ORB_AT: Record<Scene, [number, OrbState][]> = {
+  1: [
+    [0, "idle"],
+    [2450, "thinking"],
+  ],
+  2: [
+    [0, "speaking"],
+    [2050, "thinking"],
+    [2500, "speaking"],
+    [4250, "thinking"],
+  ],
+  3: [
+    [0, "thinking"],
+    [2100, "idle"],
+  ],
+  4: [[0, "idle"]],
+  5: [[0, "idle"]],
+};
 const LEAVE = 220; // 장면이 나가는 시간. 들어오는 시간(500~700ms)보다 짧다
 const HANDOFF = 520; // 닫을 때 오브가 첫 화면 오브 자리까지 날아가는 시간
 const ms = (n: number) => ({ "--d": `${n}ms` }) as CSSProperties;
+
+/** 글자가 하나씩 찍히는 문장. 자리는 처음부터 다 잡아 두어, 찍히는 동안 줄이 밀리지 않는다 */
+function Typed({
+  text,
+  start,
+  step,
+}: {
+  text: string;
+  start: number;
+  step: number;
+}) {
+  return (
+    <span className="onb-typed">
+      {[...text].map((ch, i) => (
+        <span key={i} style={ms(start + i * step)}>
+          {ch}
+        </span>
+      ))}
+    </span>
+  );
+}
 
 export default function Onboarding({ onDone }: { onDone: () => void }) {
   const o = copy.ott.onboard;
   const [scene, setScene] = useState<Scene>(1);
   const [leaving, setLeaving] = useState(false);
   const [closing, setClosing] = useState(false);
-  const [mood, setMood] = useState<string | null>(null);
-  const [wish, setWish] = useState<string | null>(null);
-  const [fly, setFly] = useState<Fly | null>(null);
   const [orb, setOrb] = useState<OrbState>("idle");
-  const [dealt, setDealt] = useState(false);
-  const [chosen, setChosen] = useState(false);
   const [age, setAge] = useState<AgeGroup | null>(null);
   const [gender, setGender] = useState<Gender | null>(null);
   const orbRef = useRef<HTMLDivElement>(null);
-  const fanRef = useRef<HTMLDivElement>(null);
   const timers = useRef<number[]>([]);
   const later = (fn: () => void, t: number) =>
     timers.current.push(window.setTimeout(fn, t));
   useEffect(() => () => timers.current.forEach(clearTimeout), []);
-  // 측정: 네 장면 중 어디까지 보는지
+  // 측정: 다섯 장면 중 어디까지 보는지
   useEffect(() => {
     track("onboarding_view", { step: scene });
   }, [scene]);
 
-  const go = (next: Scene) => {
+  // 다음 장면으로. 3 → 4는 남은 카드 한 장이 그대로 이어지므로 화면을 비우지 않는다
+  const next = () => {
+    if (leaving || closing || scene === LAST) return;
+    const to = (scene + 1) as Scene;
+    if (scene === 3) {
+      setScene(to);
+      return;
+    }
     setLeaving(true);
     later(() => {
-      setScene(next);
+      setScene(to);
       setLeaving(false);
     }, LEAVE);
   };
+  const nextRef = useRef(next);
+  useEffect(() => {
+    nextRef.current = next;
+  });
+
+  // 재생: 장면이 바뀔 때마다 오브 상태와 다음 장면을 예약한다. 눌러서 먼저 넘어가면 남은 예약은 지운다
+  useEffect(() => {
+    const ids = ORB_AT[scene].map(([at, state]) =>
+      window.setTimeout(() => setOrb(state), at),
+    );
+    if (scene !== LAST)
+      ids.push(window.setTimeout(() => nextRef.current(), LENGTH[scene]));
+    return () => ids.forEach(clearTimeout);
+  }, [scene]);
 
   // 오브 이어 주기: 온보딩을 닫으면 오브가 첫 질문 화면의 오브 자리로 날아가 그대로 이어진다.
   // 그동안 첫 화면 오브는 숨겨 두고(body.onb-active), 도착하면 바꿔 끼운다. 장면 글자와 바탕은 그보다 먼저(220ms) 빠진다
@@ -107,70 +156,33 @@ export default function Onboarding({ onDone }: { onDone: () => void }) {
     later(onDone, reduce ? LEAVE : HANDOFF);
   };
 
-  // 1장면: 누른 칩의 글자가 오브 가운데로 날아가 작아지며 사라진다
-  const pickMood = (label: string, el: HTMLElement) => {
-    if (mood) return;
-    setMood(label);
-    const a = el.getBoundingClientRect();
-    const b = orbRef.current!.getBoundingClientRect();
-    setFly({
-      text: label,
-      x: a.left,
-      y: a.top,
-      w: a.width,
-      h: a.height,
-      dx: b.left + b.width / 2 - (a.left + a.width / 2),
-      dy: b.top + b.height / 2 - (a.top + a.height / 2),
-      go: false,
-    });
-    requestAnimationFrame(() =>
-      requestAnimationFrame(() => setFly((f) => f && { ...f, go: true })),
-    );
-    later(() => setOrb("thinking"), 420);
-    later(() => setFly(null), 700);
-    later(() => go(2), 1300);
-    later(() => setOrb("speaking"), 1300);
-  };
-
-  // 2장면: 방향을 고르면 나머지 칩이 흩어지고, 오브가 빠르게 돌며 고른다
-  const pickWish = (label: string) => {
-    if (wish) return;
-    setWish(label);
-    setOrb("thinking");
-    later(() => go(3), 1100);
-    later(() => setDealt(true), 1100 + LEAVE + 300);
-    later(() => setChosen(true), 1100 + LEAVE + 2000);
-    later(() => setOrb("idle"), 1100 + LEAVE + 2000);
-  };
-
-  // 3장면: 부채를 손가락이나 마우스 쪽으로 기울인다
-  // 장면 어디에서 움직여도 따라온다(카드 밖으로 나가도 끊기지 않게). 카드 한가운데서 멀어질수록 더 기울고, 끝에서 멈춘다
-  const tilt = (e: PointerEvent<HTMLElement>) => {
-    const stage = fanRef.current?.parentElement;
-    if (!stage) return;
-    const r = stage.getBoundingClientRect();
-    const lim = (v: number) => Math.max(-1, Math.min(1, v));
-    const px = lim((e.clientX - (r.left + r.width / 2)) / (r.width / 2));
-    const py = lim((e.clientY - (r.top + r.height / 2)) / r.height);
-    fanRef.current?.style.setProperty("--ry", `${px * 34}deg`);
-    fanRef.current?.style.setProperty("--rx", `${-py * 24}deg`);
-  };
-  const untilt = () => {
-    fanRef.current?.style.setProperty("--ry", "0deg");
-    fanRef.current?.style.setProperty("--rx", "0deg");
-  };
-
   // 첫 화면 안쪽은 움직임(transform) 때문에 fixed가 화면 전체를 덮지 못해서, body 바로 아래에 그린다
   const [host, setHost] = useState<HTMLElement | null>(null);
   useEffect(() => setHost(document.body), []);
   if (!host) return null;
+
+  // 2장면에서 보여 주는 칩은 실제 화면의 문구를 그대로 쓴다. 문구를 고치면 여기도 같이 바뀐다
+  const asks = [
+    {
+      question: copy.direction.question,
+      chips: Object.values(copy.direction.labels.tired),
+    },
+    {
+      question: copy.direction.mood.question,
+      chips: [
+        copy.direction.mood.labels.calm,
+        copy.direction.mood.labels.cheerful,
+        copy.direction.mood.labels.warm,
+      ],
+    },
+  ];
 
   return createPortal(
     <div
       className={`onb ${closing ? "onb-closing" : ""}`}
       role="dialog"
       aria-modal="true"
-      aria-label={o.s1Title.replace("\n", " ")}
+      aria-label={o.label}
     >
       <header className="onb-top">
         {/* 온보딩에서는 폰에서도 로고를 보여 준다. 쓰기 시작하면 폰에서는 로고가 없다(12/21 태오 결정) */}
@@ -187,12 +199,9 @@ export default function Onboarding({ onDone }: { onDone: () => void }) {
           {o.steps.map((s, i) => (
             <li
               key={s}
-              className={
-                i + 1 < scene || (chosen && i === 2)
-                  ? "done"
-                  : i + 1 === scene
-                    ? "now"
-                    : ""
+              className={i + 1 < scene ? "done" : i + 1 === scene ? "now" : ""}
+              style={
+                { "--len": `${LENGTH[(i + 1) as 1] ?? 600}ms` } as CSSProperties
               }
               aria-current={i + 1 === scene ? "step" : undefined}
             >
@@ -209,141 +218,108 @@ export default function Onboarding({ onDone }: { onDone: () => void }) {
         </button>
       </header>
 
-      <div
-        className={`onb-orb onb-orb-${Math.min(scene, 3)} ${chosen ? "onb-orb-rest" : ""}`}
-        ref={orbRef}
+      <h2
+        key={`cap-${scene}`}
+        aria-live="polite"
+        className={`onb-title onb-in ${leaving ? "onb-leave" : ""}`}
+        style={ms(60)}
       >
-        <Orb size={scene === 1 ? 150 : 96} state={orb} />
-        {mood && scene === 1 && <span key={mood} className="onb-ripple" />}
+        {o.titles[scene - 1]}
+      </h2>
+
+      <div className={`onb-orb onb-orb-${scene}`} ref={orbRef}>
+        <Orb size={120} state={orb} />
+        {scene === 1 && <span className="onb-ripple" style={ms(2450)} />}
+        {scene === 2 && (
+          <>
+            <span className="onb-ripple" style={ms(2050)} />
+            <span className="onb-ripple" style={ms(4250)} />
+          </>
+        )}
       </div>
 
-      <main className={`onb-scene ${leaving ? "onb-leave" : ""}`} key={scene}>
-        {scene === 1 && (
-          <section className="onb-s1">
-            <h2 className="onb-title onb-in" style={ms(120)}>
-              {o.s1Title}
-            </h2>
-            <p className="onb-hint onb-in" style={ms(320)}>
-              {o.s1Hint}
-            </p>
-            <div className="onb-chips">
-              {o.s1Chips.map((c, i) => (
-                <button
-                  key={c}
-                  type="button"
-                  className={`onb-chip onb-in home-press ${mood === c ? "onb-chip-sent" : ""} ${mood && mood !== c ? "onb-chip-off" : ""} ${!mood ? "onb-chip-wait" : ""}`}
-                  style={
-                    {
-                      ...ms(460 + i * 80),
-                      "--w": `${i * 0.6}s`,
-                    } as CSSProperties
-                  }
-                  onClick={(e) => {
-                    if (!mood)
-                      track("onboarding_chip", { step: 1, chip_index: i });
-                    pickMood(c, e.currentTarget);
-                  }}
-                >
-                  {c}
-                </button>
-              ))}
-            </div>
-          </section>
-        )}
-
-        {scene === 2 && (
-          <section className="onb-s2">
-            <p className="onb-read onb-in" style={ms(60)}>
-              {o.s2Read(mood ?? o.s1Chips[0])}
-            </p>
-            <h2 className="onb-title onb-in" style={ms(200)}>
-              {o.s2Title}
-            </h2>
-            <div className="onb-arc">
-              {o.s2Chips.map((c, i) => {
-                const n = o.s2Chips.length;
-                const a = -36 + (72 / (n - 1)) * i; // 부채꼴 각도
-                return (
-                  <button
-                    key={c}
-                    type="button"
-                    className={`onb-wish home-press ${wish === c ? "onb-wish-on" : ""} ${wish && wish !== c ? "onb-wish-off" : ""}`}
-                    style={
-                      {
-                        ...ms(380 + i * 90),
-                        "--a": `${a}deg`,
-                        "--i": i,
-                      } as CSSProperties
-                    }
-                    onClick={() => {
-                      if (!wish)
-                        track("onboarding_chip", { step: 2, chip_index: i });
-                      pickWish(c);
-                    }}
-                  >
-                    {c}
-                  </button>
-                );
-              })}
-            </div>
-          </section>
-        )}
-
-        {scene === 3 && (
-          <section
-            className="onb-s3"
-            onPointerMove={tilt}
-            onPointerLeave={untilt}
-          >
-            <h2 className="onb-title onb-in" style={ms(80)}>
-              {o.s3Title}
-            </h2>
-            <div className="onb-stage">
-              <div
-                ref={fanRef}
-                className={`onb-fan ${dealt ? "onb-dealt" : ""} ${chosen ? "onb-chosen" : ""}`}
-              >
-                {[0, 1, 2, 3, 4].map((i) => (
-                  <div
-                    key={i}
-                    className={`onb-card onb-card-${i} ${i === 2 ? "onb-keep" : "onb-out"}`}
-                    style={{ "--i": i, "--k": i - 2 } as CSSProperties}
-                  >
-                    <div className="onb-card-face">
-                      {i === 2 && (
-                        <>
-                          <span className="onb-card-shine" />
-                          <span className="onb-card-tag">{o.s3Pick}</span>
-                          <span className="onb-card-wish">{wish}</span>
-                        </>
-                      )}
-                    </div>
-                    <div className="onb-card-back" />
-                  </div>
-                ))}
+      <main
+        className={`onb-scene ${leaving ? "onb-leave" : ""}`}
+        key={scene === 4 ? 3 : scene}
+      >
+        {/* 저절로 흘러가는 네 장면. 그림이라 스크린리더에는 위의 제목만 읽어 준다. 아무 데나 누르면 다음 장면으로 간다 */}
+        {scene !== LAST && (
+          <div aria-hidden className="onb-film">
+            {scene === 1 && (
+              <div className="onb-line">
+                <Typed text={o.filmLine} start={650} step={95} />
+                <span className="onb-send">
+                  <span className="onb-tap" style={ms(1950)} />
+                </span>
               </div>
-            </div>
-            <p
-              className={`onb-hint ${dealt && !chosen ? "onb-show" : "onb-hide"}`}
-            >
-              {o.s3Tilt}
-            </p>
-            <button
-              type="button"
-              className={`onb-start home-press ${chosen ? "onb-show" : "onb-hide"}`}
-              onClick={() => go(4)}
-              tabIndex={chosen ? 0 : -1}
-            >
-              {o.s3Next}
-            </button>
-          </section>
+            )}
+
+            {scene === 2 &&
+              asks.map((ask, g) => (
+                <div
+                  key={ask.question}
+                  className="onb-ask"
+                  style={{ "--g": `${g * 2300}ms` } as CSSProperties}
+                >
+                  <p className="onb-ask-q">{ask.question}</p>
+                  {ask.chips.map((c, i) => (
+                    <span
+                      key={c}
+                      className={`onb-wish ${i === 0 ? "onb-wish-on" : "onb-wish-off"}`}
+                      style={{ "--i": i } as CSSProperties}
+                    >
+                      {c}
+                      {i === 0 && <span className="onb-tap" />}
+                    </span>
+                  ))}
+                </div>
+              ))}
+
+            {(scene === 3 || scene === 4) && (
+              <div className={`onb-stage ${scene === 4 ? "onb-kept" : ""}`}>
+                <div className="onb-fan">
+                  {[0, 1, 2, 3, 4].map((i) => (
+                    <div
+                      key={i}
+                      className={`onb-card onb-card-${i} ${i === 2 ? "onb-keep" : "onb-out"}`}
+                      style={{ "--i": i, "--k": i - 2 } as CSSProperties}
+                    >
+                      <div className="onb-card-face">
+                        {i === 2 && (
+                          <>
+                            <span className="onb-card-shine" />
+                            <span className="onb-card-tag">{o.filmPick}</span>
+                            <span className="onb-card-wish">
+                              {o.filmCard}
+                            </span>
+                          </>
+                        )}
+                      </div>
+                      <div className="onb-card-back" />
+                    </div>
+                  ))}
+                </div>
+                {scene === 4 && (
+                  <div className="onb-paper">
+                    <span className="onb-paper-date">{o.filmDate}</span>
+                    <Typed text={o.filmNote} start={750} step={75} />
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+        {scene !== LAST && (
+          <button
+            type="button"
+            className="onb-next"
+            aria-label={o.next}
+            onClick={next}
+          />
         )}
 
-        {scene === 4 && (
+        {scene === 5 && (
           <section className="onb-s4">
-            <h2 className="onb-title onb-in" style={ms(80)}>
-              {o.s4Title}
-            </h2>
             <p className="onb-hint onb-s4-hint onb-in" style={ms(220)}>
               {o.s4Hint}
             </p>
@@ -407,25 +383,6 @@ export default function Onboarding({ onDone }: { onDone: () => void }) {
           </section>
         )}
       </main>
-
-      {fly && (
-        <span
-          aria-hidden
-          className={`onb-fly ${fly.go ? "go" : ""}`}
-          style={
-            {
-              left: fly.x,
-              top: fly.y,
-              width: fly.w,
-              height: fly.h,
-              "--dx": `${fly.dx}px`,
-              "--dy": `${fly.dy}px`,
-            } as CSSProperties
-          }
-        >
-          {fly.text}
-        </span>
-      )}
     </div>,
     host,
   );

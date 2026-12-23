@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { SENTENCE, copy, emotionOk, goToResult, input, mockApi, recommendOk, retryCard, send, skipButton } from "./helpers";
+import { SENTENCE, copy, emotionOk, goToResult, input, mockApi, recommendOk, retryCard, send, skipButton, skipMood } from "./helpers";
 
 // 브라우저 뒤로 가기·앞으로 가기 (QA 중-6): 주소는 그대로 두고 방문 기록에 단계만 쌓아서, 뒤로 가기가 사이트 밖이 아니라 앞 단계로 간다
 // 단계: 입력 화면 → 문장을 보낸 뒤(방향 고르기) → 추천 결과
@@ -63,6 +63,7 @@ test.describe("뒤로 가기", () => {
 
     await page.goBack();
     await page.getByRole("button", { name: copy.direction.labels.tired.energy! }).click();
+    await skipMood(page);
     await expect(page.getByRole("heading", { name: "리틀 포레스트" })).toBeVisible();
 
     expect(calls.recommend).toHaveLength(2);

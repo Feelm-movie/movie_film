@@ -1,7 +1,7 @@
 import "server-only";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { directionOptions, type DirectionId, type OttId, type RecommendRequest } from "@/types/api";
+import { directionOptions, type DirectionId, type MoodId, type OttId, type RecommendRequest } from "@/types/api";
 import { touchesAny } from "./care";
 import { coupangOf, ottsOf } from "./tmdb";
 import { AiError, BudgetError, aiReady } from "./openai";
@@ -57,6 +57,8 @@ type LocalMovie = {
   votes?: number;
   // 미리 계산한 방향 점수(0~1, 규칙·기준 문장으로 만듦, LLM 없음). 22,251편 데이터부터 있다
   dir?: Partial<Record<DirectionId, number>>;
+  // 영화의 분위기 말 1~2개(잔잔함·유쾌함 등 10가지). 37,856편 모두에 붙어 있다. 사용자가 고른 결(MOOD_TAG)과 견준다
+  moods?: string[];
   // 피할 소재 규칙(care.ts)에 걸리는 TMDB 키워드만 미리 적어 둔 것(scripts/movies/add-avoid-keywords.mjs). 걸리는 게 없는 영화에는 칸이 없다
   ak?: string[];
 };
@@ -176,6 +178,33 @@ export function rerankByDirection(scored: { m: LocalMovie; score: number }[], di
   for (const s of pool) s.score = final.get(s)!;
   pool.sort((a, b) => b.score - a.score);
   scored.splice(0, pool.length, ...pool);
+}
+
+// ── 영화의 결 (12/23 태오) ──
+// 방향을 고른 뒤 한 번 더 물어 고른 결(types/api.ts의 MOODS)을 영화 데이터의 분위기 말과 맞춘다.
+// 왜 점수를 조금 올리지 않고 앞에 세우나: 12/23 QA에서 "지쳤어요, 쉬고 싶어요"에 코미디가 나왔다. 쉬기 점수 위쪽 400편은
+//     잔잔함 195편·유쾌함 122편·설렘 114편·따뜻함 98편이 섞여 있어, 점수를 조금 올리는 정도로는 12편 뽑기에서 다른 결이 계속 끼어든다.
+//     사용자가 직접 고른 값이므로 그 결의 영화가 후보(위쪽 SAMPLE_POOL편)를 먼저 채우게 한다.
+// 다시 매긴 위쪽 RERANK_POOL편 안에서만 옮긴다: 문장·방향과 상관없는 영화가 분위기 말 하나로 올라오지 않게.
+// 그 결의 영화가 모자라면(OTT를 좁게 골랐을 때) 남은 자리는 원래 순서대로 채워진다. 후보가 줄지는 않는다.
+export const MOOD_TAG: Record<MoodId, string> = {
+  calm: "잔잔함",
+  cheerful: "유쾌함",
+  warm: "따뜻함",
+  flutter: "설렘",
+  heavy: "먹먹함",
+  dreamy: "몽환",
+  punchy: "통쾌함",
+  tense: "긴장감",
+  eerie: "오싹함",
+};
+export function preferMood(scored: { m: { moods?: string[] }; score: number }[], mood: MoodId | undefined): void {
+  if (!mood) return;
+  const tag = MOOD_TAG[mood];
+  const head = scored.slice(0, RERANK_POOL);
+  const has = (s: (typeof head)[number]) => s.m.moods?.includes(tag) ?? false;
+  if (!head.some(has)) return; // 분위기 말이 없는 예전 데이터면 그대로
+  scored.splice(0, head.length, ...head.filter(has), ...head.filter((s) => !has(s)));
 }
 
 // 본 뒤 '좋아졌어요'라고 한 영화(req.liked)와 결이 비슷한 영화를 조금 앞세운다 (12/3 태오: "다음 추천에 참고할게요"를 실제로 지키기)
@@ -377,6 +406,7 @@ export async function localCandidates(req: RecommendRequest, directionAsk: strin
   rerankByDirection(pool, req.direction, directionOptions(req.emotion, req.emotion_read !== false).filter((d) => d !== req.direction));
   boostLiked(pool, req.liked ?? []);
   deferPassed(pool, req.passed ?? []);
+  preferMood(pool, req.mood);
   // 싫어요 때문에 위쪽에서 빠진 수(GA excluded_count)를 센 뒤 뺀다
   const excludedCount = pool.slice(0, SAMPLE_POOL).filter((s) => disliked.has(s.m.id)).length;
   const ranked = pool.filter((s) => !disliked.has(s.m.id));

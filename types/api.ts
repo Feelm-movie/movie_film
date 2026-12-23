@@ -193,6 +193,9 @@ export type RecommendRequest = {
   direction_skipped?: boolean;
   // 사용자가 고른 방향. "그냥 골라 주세요"면 화면이 direction_guess ?? EMOTION_DIRECTIONS[emotion].default를 넣어 보냄
   direction: DirectionId;
+  // 방향을 고른 뒤 한 번 더 물어 고른 영화의 결(12/23). "알아서 골라 주세요"나 "그냥 골라 주세요"면 칸 자체를 보내지 않는다.
+  // 서버는 그 결의 영화를 후보 앞쪽에 세우고, 고르는 AI에게도 알린다. 틀린 값은 버리고 요청은 통과시킨다
+  mood?: MoodId;
   // 이 브라우저에서 최근 추천받은 영화(최근 것부터 최대 MAX_SEEN편). 서버가 이 영화들을 빼고 고른다.
   // 화면이 localStorage에 기억해 두었다가 보냄. 로그인이 없어 브라우저 단위. 없거나 빈 배열이면 빼지 않음
   // 12/22: 기록(종이)에 남긴 영화도 보낼 때 이 칸 뒤쪽에 합친다(저장된 목록은 그대로, 합쳐서 최대 MAX_SEEN_SENT편).
@@ -280,6 +283,30 @@ export type RecommendError = ApiError | 'no_more';
 export type RecommendResponse = RecommendSuccess | ErrorResponse | { ok: false; error: 'no_more' };
 
 // ── 서버 깨우기: GET /api/warm ────────────────────────────
+// ── 영화의 결 (12/23 태오) ──────────────────────────────────
+// 방향 칩을 고른 뒤 한 번 더 묻는다: "어떤 결의 영화가 곁에 있으면 좋을까요?"
+// 왜: 같은 "쉬고 싶어요"에도 잔잔한 영화를 바라는 사람과 웃음이 나는 영화를 바라는 사람이 섞여 있다(12/23 QA: 지쳤다고 했는데 코미디가 나옴).
+//     방향 점수만으로는 둘을 가를 수 없고, 물어봐야만 알 수 있다.
+// 값은 영화 데이터(data/local/movies.rag.json)의 moods 칸에 이미 붙어 있는 분위기 말과 하나씩 맞는다(서버 localEngine.ts의 MOOD_TAG).
+export const MOODS = ['calm', 'cheerful', 'warm', 'flutter', 'heavy', 'dreamy', 'punchy', 'tense', 'eerie'] as const;
+export type MoodId = (typeof MOODS)[number];
+
+// 방향마다 보여 주는 결(화면에 보이는 순서). 12/23에 국내 OTT에 있는 21,443편으로 세어, 그 방향 점수 0.6 이상인 영화 가운데
+// 편수가 많고(넷플릭스 한 곳만 골라도 40편 이상) 서로 느낌이 갈리는 것으로 골랐다.
+// 웃기는 '유쾌함'이 99%라 가르는 뜻이 없어 뺐다. 영화 데이터를 새로 만들면 다시 세어 본다
+export const DIRECTION_MOODS: Record<DirectionId, MoodId[]> = {
+  cry:     ['heavy', 'flutter', 'calm'],
+  comfort: ['warm', 'cheerful', 'flutter'],
+  shift:   ['cheerful', 'punchy', 'dreamy'],
+  stay:    ['calm', 'flutter', 'heavy'],
+  rest:    ['calm', 'cheerful', 'warm'],
+  energy:  ['punchy', 'cheerful', 'calm'],
+  laugh:   ['flutter', 'warm', 'punchy'],
+  thrill:  ['tense', 'eerie', 'punchy'],
+  vent:    ['punchy', 'tense', 'cheerful'],
+  think:   ['heavy', 'calm', 'tense'],
+};
+
 // 첫 화면이 열릴 때 1번 부름. 응답은 기다리지 않아도 됨.
 export type WarmResponse = { ok: true };
 
@@ -291,6 +318,7 @@ export const GA_EVENTS = [
   'recommend_request',
   'direction_shown',
   'direction_select',
+  'mood_select',       // 방향을 고른 뒤 영화의 결을 고름(12/23). emotion·direction·mood(결 ID, 알아서 골라 주세요면 none)·is_skip
   'emotion_retry',
   'recommend_success',
   'recommend_error',
@@ -319,8 +347,9 @@ export const GA_EVENTS = [
   'journal_find_movie', // 본 영화가 없는 장에서 "영화 추천받기"를 눌러 홈으로 감. 같이 보내는 값 없음
   'journal_write',     // 종이에 글을 찍음. has_movie(그날 추천받은 영화가 있는 장인지)·typewriter(쓴 타자기). 글 내용과 길이는 보내지 않는다
   // 온보딩 (12/21): 세 장면 중 어디까지 보고 어디서 건너뛰는지 본다
-  'onboarding_view',   // 장면이 보임. step(1~3)
-  'onboarding_chip',   // 장면에서 예시 칩을 누름. step·chip_index(몇 번째 칩인지, 0부터). 칩 문구는 우리가 쓴 것이라 index만 보낸다
+  // 12/23부터 저절로 흘러가는 모션으로 바뀌었다: step 1~4는 저절로 넘어가고(보기만 함), 5가 나이대와 성별이다(12/22까지는 4)
+  'onboarding_view',   // 장면이 보임. step(1~5)
+  'onboarding_chip',   // (12/23부터 보내지 않음. 칩을 직접 누르는 장면이 없어졌다) 장면에서 예시 칩을 누름. step·chip_index(몇 번째 칩인지, 0부터). 칩 문구는 우리가 쓴 것이라 index만 보낸다
   'onboarding_skip',   // 건너뛰기. step(건너뛴 장면)
   'onboarding_done',   // 마지막 장면의 버튼으로 끝냄
   'onboarding_profile', // 마지막 장면에서 나이대와 성별을 고르고 끝냄. age_group(10s~50plus)·gender(female·male·none). 같은 값을 사용자 속성으로도 붙인다

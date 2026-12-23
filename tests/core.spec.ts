@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { SENTENCE, copy, emotionOk, goToResult, input, mockApi, overflowsSideways, passFirstAsk, provider, recommendOk, rejects, retryCard, send, skipButton } from "./helpers";
+import { SENTENCE, copy, emotionOk, goToResult, input, mockApi, overflowsSideways, passFirstAsk, provider, recommendOk, rejects, retryCard, send, skipButton, skipMood } from "./helpers";
 
 // 핵심 흐름: 입력 → 방향 → 결과 → 보러 가기 (개발 가이드 7절 "배포 전마다")
 test.describe("핵심 흐름", () => {
@@ -17,6 +17,7 @@ test.describe("핵심 흐름", () => {
     expect(calls.recommend).toHaveLength(0); // 방향을 고르기 전에는 추천을 요청하지 않는다
 
     await page.getByRole("button", { name: copy.direction.labels.tired.energy }).click();
+    await skipMood(page);
 
     // 결과: 말 걸기, 제목, 고른 이유, 줄거리, 출처 표시
     await expect(retryCard(page)).toBeVisible();
@@ -146,10 +147,12 @@ test.describe("방향을 고른 뒤 찾는 중 표시", () => {
     await send(page);
     await skipButton(page).waitFor();
     await page.getByRole("list").filter({ has: skipButton(page) }).getByRole("button").first().click();
+    await expect(page.locator(".home-wait-glow")).toHaveCount(0); // 방향만 고른 때는 아직 찾지 않는다
+    await page.getByRole("button", { name: copy.direction.mood.labels.calm }).click(); // 짐작한 방향(쉬기)이 맨 앞 칩이다
 
     await expect(page.getByRole("status").filter({ hasText: copy.reading.finding })).toBeVisible();
     await expect(page.locator(".home-wait-glow")).toHaveCount(1);
-    await expect(skipButton(page)).toHaveCount(0);
+    await expect(page.getByRole("button", { name: copy.direction.mood.skip })).toHaveCount(0);
   });
 });
 
