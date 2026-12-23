@@ -12,8 +12,11 @@ import GoogleAnalytics from "./components/GoogleAnalytics";
 // 모든 화면이 공통으로 쓰는 틀.
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
-  title: "Feelm",
-  description: "한 줄 쓰면 내 OTT에 있는 영화 딱 1편을 추천해 주는 감정 큐레이션",
+  // 검색 결과에 보이는 제목과 설명. 이름만 쓰면 "feelm"을 아는 사람만 찾을 수 있어서,
+  // 한글 이름(필름)과 사람들이 실제로 찾는 말(기분에 맞는 영화 추천)을 같이 적는다
+  title: "Feelm 필름: 오늘 기분에 맞는 영화 한 편 추천",
+  description:
+    "오늘 기분을 한 줄 적으면 넷플릭스, 티빙, 쿠팡플레이, 디즈니+, 웨이브, 왓챠에서 바로 볼 영화를 골라 드려요. 가입 없이 무료로 써요.",
   // 검색엔진에 이 페이지의 대표 주소를 알려 준다 (주소 뒤에 ?team=1 같은 값이 붙어도 같은 페이지로 본다)
   alternates: { canonical: "/" },
   // 검색엔진 사이트 소유 확인 (서영님 계정, 2026-11-27). 비밀 값이 아니다(누구나 페이지 소스에서 볼 수 있다).
@@ -51,10 +54,29 @@ export const viewport: Viewport = {
 
 // 글꼴(Pretendard, Noto Serif KR)은 위의 import로 패키지에서 가져온다. 외부 CDN 링크는 두지 않는다
 // (토스 미니앱은 외부 주소에 기대지 않아야 하고, 같은 CSS를 패키지와 CDN에서 두 번 받을 이유가 없다)
+// 검색엔진과 AI 검색이 "이 사이트가 무엇인지" 읽어 가는 정보(구조화 데이터). 화면에는 보이지 않는다.
+// 문구는 화면과 같은 사실만 적는다: 무료, 한국어, 기분을 적으면 영화를 골라 주는 웹 앱
+const structuredData = {
+  "@context": "https://schema.org",
+  "@type": "WebApplication",
+  name: "Feelm",
+  alternateName: "필름",
+  url: siteUrl,
+  description: share.description,
+  applicationCategory: "EntertainmentApplication",
+  operatingSystem: "Web",
+  inLanguage: "ko",
+  isAccessibleForFree: true,
+  offers: { "@type": "Offer", price: "0", priceCurrency: "KRW" },
+  sameAs: ["https://www.instagram.com/feelm.movie", "https://www.youtube.com/@feelm.movie"],
+};
+
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="ko" className="h-full antialiased">
       <body className="min-h-full flex flex-col">
+        {/* 값은 위에서 우리가 직접 적은 고정 문구뿐이라(사용자 입력 없음) 그대로 넣어도 안전하다 */}
+        <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData) }} />
         {children}
         <GoogleAnalytics />
       </body>

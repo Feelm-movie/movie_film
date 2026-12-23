@@ -184,6 +184,12 @@ export default function InputStep({
         {/* 처리방침과 약관으로 가는 길. 글자는 작게 두되 누르는 자리는 44px로 넓힌다 */}
         <p className="-mt-2 flex items-center justify-center gap-4 text-[11px] text-ink-muted">
           <Link
+            href="/about"
+            className="inline-flex min-h-11 items-center underline underline-offset-4 hover:text-ink"
+          >
+            {copy.input.aboutLink}
+          </Link>
+          <Link
             href="/privacy"
             className="inline-flex min-h-11 items-center underline underline-offset-4 hover:text-ink"
           >
