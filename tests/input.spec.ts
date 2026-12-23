@@ -114,6 +114,8 @@ test.describe("입력창 예시 문장", () => {
   test("예시 문장 위를 눌러도 입력창이 눌린다", async ({ page }) => {
     await mockApi(page);
     await page.goto("/");
+    // 저장된 내 OTT를 읽기 전에는 첫 화면이 숨겨져 있고 자리도 다르다. 보이기 전에 위치를 재면 빈 곳을 누르게 된다
+    await expect(current(page)).toBeVisible();
     const box = (await current(page).boundingBox())!;
 
     await page.mouse.click(box.x + 20, box.y + box.height / 2);
