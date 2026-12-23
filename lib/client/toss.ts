@@ -4,7 +4,7 @@ import { DEVICE_PATTERN } from "@/types/api";
 // - SDK(@apps-in-toss/web-framework)는 토스용 빌드(npm run build:toss)에서만 불러온다.
 //   웹(Vercel) 빌드에서는 loadSdk의 조건이 false로 굳어서 import() 줄이 번들에서 통째로 빠진다.
 // - SDK를 못 불러오거나(토스 밖 브라우저, 오래된 토스 앱) 호출이 실패해도 화면은 웹과 똑같이 동작한다. 여기서는 오류를 밖으로 던지지 않는다.
-// - 쓰는 함수는 SDK 3.13.0 타입 정의 기준이다: graniteEvent, Screen.close, Device.openURL, User.getAnonymousKey, Analytics.log
+// - 쓰는 함수는 SDK 3.13.0 타입 정의 기준이다: graniteEvent, Screen.close, Device.openURL, User.getAnonymousKey, Analytics.log, Share
 
 /** 토스용 정적 빌드인지. next.config.ts가 빌드할 때 "toss" 또는 "web"으로 박아 넣는다 */
 export const isToss = process.env.NEXT_PUBLIC_FEELM_TARGET === "toss";
@@ -145,6 +145,25 @@ export function openExternal(e: { preventDefault: () => void }, url: string) {
   if (!isToss || !isWebUrl(url)) return;
   e.preventDefault();
   void openInToss(url);
+}
+
+// ── 공유하기 ──
+// 앱 안 공유는 토스 공유 링크로만 한다. 토스 밖에서 이 링크로 들어온 사람은 콘솔의 "자연 유입 방문자"에 들어간다(공식 문서 "인앱 광고 > 자연 유입 방문자 늘리기").
+// 링크를 받은 사람은 첫 화면으로 들어온다. 미리보기 이미지는 따로 넘기지 않아서 토스가 만든 기본 카드가 보인다.
+
+const TOSS_APP_LINK = "intoss://feelm"; // apps-in-toss.config.ts의 appName과 같아야 한다
+
+/** 글 뒤에 토스 공유 링크를 붙여 공유창을 연다. 공유창을 못 열면 false */
+export async function tossShare(text: string): Promise<boolean> {
+  try {
+    const sdk = await loadSdk();
+    if (!sdk) return false;
+    const link = await sdk.Share.createLink({ path: TOSS_APP_LINK });
+    await sdk.Share.sendMessage({ message: `${text}\n${link}` });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 // ── 토스 콘솔 이벤트 ──
