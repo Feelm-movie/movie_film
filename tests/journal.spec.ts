@@ -383,12 +383,16 @@ test.describe("기록", () => {
         // 가운데 종이는 반듯하고 옆 종이만 기운다
         const tilt = await page
           .locator(".jr-paper")
-          .evaluateAll((l) =>
-            l.map((e) => [
+          .evaluateAll((l) => {
+            // 느린 컴퓨터에서는 펴지는 모션이 몇 초씩 걸린다. 끝까지 보낸 뒤의 모양을 잰다
+            for (const e of l)
+              for (const a of e.getAnimations())
+                if (a instanceof CSSTransition) a.finish();
+            return l.map((e) => [
               e.classList.contains("jr-on"),
               Math.abs(new DOMMatrix(getComputedStyle(e).transform).b) > 0.001,
-            ]),
-          );
+            ]);
+          });
         for (const [on, leans] of tilt) expect(leans).toBe(!on);
       }
       expect(box.y + box.height).toBeLessThanOrEqual(vp.height);
