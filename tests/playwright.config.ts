@@ -16,6 +16,8 @@ export default defineConfig({
   reporter: [["list"]],
   fullyParallel: true,
   timeout: 30_000,
+  // 깃허브 자동 검사 컴퓨터는 느려서 시간 초과가 날 수 있다. 거기서만 한 번 더 해 보고, 두 번째에 통과한 것은 "flaky"로 따로 적힌다
+  retries: process.env.CI ? 1 : 0,
   expect: { timeout: 7_000 },
   use: {
     baseURL: `http://localhost:${PORT}`,

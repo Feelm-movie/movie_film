@@ -65,8 +65,10 @@ export default function TypeSheet({
   const [peek, setPeek] = useState(0);
   const shiftRef = useRef(0);
   const peekRef = useRef(0);
-  shiftRef.current = shift;
-  peekRef.current = peek;
+  useLayoutEffect(() => {
+    shiftRef.current = shift;
+    peekRef.current = peek;
+  }, [shift, peek]);
   // 손으로 감는 동안(free)은 손을 그대로 따라오고, 놓으면(settle) 줄에 맞춰 부드럽게 선다
   const [glide, setGlide] = useState<"" | "free" | "settle">("");
   const halt = useRef(() => {});

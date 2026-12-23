@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // 밖에서 받아 온 압축 파일(3D 모델 풀기). 우리가 고치지 않는다
+    "public/draco/**",
   ]),
 ]);
 
