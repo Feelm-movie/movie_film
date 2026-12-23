@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { ApiError } from "../types/api";
-import { apiError, copy, emotionOk, input, mockApi, recommendOk, retryCard, send, skipButton } from "./helpers";
+import { apiError, copy, emotionOk, input, mockApi, recommendOk, retryCard, send, skipButton, skipMood } from "./helpers";
 
 // 오류 화면: 오류 코드별 화면, 서버 오류, 시간 초과 (개발 가이드 7절 "안정성 체크")
 
@@ -69,6 +69,7 @@ test.describe("서버가 제대로 답하지 못할 때", () => {
     await page.goto("/");
     await send(page);
     await page.getByRole("button", { name: copy.direction.labels.tired.laugh }).click();
+    await skipMood(page);
     await retry(page).click();
 
     await expect(retryCard(page)).toBeVisible();
@@ -121,6 +122,7 @@ test.describe("감정을 못 읽었을 때", () => {
     for (const label of Object.values(copy.direction.unknownLabels)) await expect(page.getByRole("button", { name: label })).toBeVisible();
 
     await page.getByRole("button", { name: copy.direction.unknownLabels.thrill }).click();
+    await skipMood(page);
     await expect(retryCard(page)).toBeVisible();
     // 감정은 자리만 채운 값이라, 못 읽었다는 것도 같이 알린다(서버가 감정을 단정해 말하지 않게)
     expect(calls.recommend[0]).toMatchObject({ emotion: "listless", direction: "thrill", emotion_read: false });
@@ -151,6 +153,7 @@ test.describe("감정을 못 읽었을 때", () => {
     await page.goto("/");
     await send(page);
     await page.getByRole("button", { name: copy.direction.anyLabels.cry }).click();
+    await skipMood(page);
     await expect(retryCard(page)).toBeVisible();
     expect(calls.recommend[0]).toMatchObject({ direction: "cry", emotion_read: false });
     // 칩을 직접 골랐으면 건너뛴 것이 아니다
@@ -179,6 +182,7 @@ test.describe("바람이 감정의 칩 목록에 없을 때 (설계 v2)", () => 
     for (const label of Object.values(copy.direction.labels.lonely)) await expect(page.getByRole("button", { name: label })).toBeVisible();
 
     await chip.click();
+    await skipMood(page);
     await expect(retryCard(page)).toBeVisible();
     expect(calls.recommend[0]).toMatchObject({ emotion: "lonely", direction: "energy" });
   });

@@ -2,6 +2,8 @@ import "server-only";
 import {
   DIRECTIONS,
   EMOTIONS,
+  MOODS,
+  type MoodId,
   type ApiError,
   type DirectionId,
   type EmotionId,
@@ -78,8 +80,10 @@ function parseRequest(raw: unknown): Parsed | null {
     // seen·disliked·liked·shown은 선택 칸이라, 틀린 항목은 버리고 요청은 통과시켜요 (variety.ts parseLists)
     const lists = parseLists(r);
     // 감정을 못 읽은 요청인지(12/12). false일 때만 뜻이 있어서 그때만 싣는다. 다른 값은 읽은 것으로 본다
+    // 영화의 결(12/23)은 선택 칸이라, 목록에 없는 값이면 버리고 요청은 통과시켜요
+    const mood = MOODS.includes(r.mood as MoodId) ? { mood: r.mood as MoodId } : {};
     const unread = { ...(r.emotion_read === false ? { emotion_read: false } : {}), ...(r.direction_skipped === true ? { direction_skipped: true } : {}) };
-    return { kind: "v1", req: { ...base, my_ott, emotion, direction: r.direction as DirectionId, ...lists, ...unread } };
+    return { kind: "v1", req: { ...base, my_ott, emotion, direction: r.direction as DirectionId, ...mood, ...lists, ...unread } };
   }
 
   if (r.skip_crisis_check !== undefined && typeof r.skip_crisis_check !== "boolean") return null;

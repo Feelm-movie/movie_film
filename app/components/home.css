@@ -619,3 +619,39 @@
   }
   .home-dock { padding-top: 0; background: var(--color-bg); }
 }
+
+/* 남은 단계 게이지 (HomeShell.tsx, 12/23). 모양은 온보딩 진행 막대(onboarding.css의 .onb-steps)와 같다 */
+.home-steps {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 18px);
+  display: flex;
+  gap: 6px;
+  width: 96px;
+  margin-left: -48px;
+  opacity: 0;
+  transition: opacity 0.2s ease-out;
+  pointer-events: none;
+}
+.home-steps.on { opacity: 1; transition: opacity 0.5s var(--ease-out-expo); }
+.home-steps span {
+  position: relative;
+  flex: 1;
+  height: 3px;
+  border-radius: 9999px;
+  background: var(--color-line);
+  overflow: hidden;
+}
+.home-steps span::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--color-amber);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 0.25s ease-out;
+}
+.home-steps span.full::after { transform: scaleX(1); transition: transform 0.6s var(--ease-out-expo); }
+@media (prefers-reduced-motion: reduce) {
+  .home-steps, .home-steps.on, .home-steps span::after, .home-steps span.full::after { transition: none; }
+}

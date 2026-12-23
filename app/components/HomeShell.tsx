@@ -28,6 +28,8 @@ import {
   type Reject,
   type ReportReason,
   type SeenMovie,
+  DIRECTION_MOODS,
+  type MoodId,
 } from "@/types/api";
 import { copy } from "@/content/copy";
 import {
@@ -147,6 +149,7 @@ type Choice = {
   direction: DirectionId;
   emotionRead?: false;
   skipped?: true;
+  mood?: MoodId; // 방향을 고른 뒤 한 번 더 물어 고른 영화의 결(12/23). 알아서 골라 주세요면 없다
 };
 // 만족도 카드 이벤트에 붙이는 값: 그 영화를 추천받았을 때의 추천 번호·감정·방향 칩. 예전 기록에는 없어서 그때는 보내지 않는다(track이 undefined를 뺀다)
 const reviewContext = (w: Watched) => ({
@@ -263,6 +266,8 @@ const deepenHistory = (depth: number) => {
   if (historyDepth() < depth) window.history.pushState({ feelm: depth }, "");
 };
 
+const ASK_STEPS = 3; // 추천받기까지 답하는 단계: 한 줄, 방향, 결
+
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 // 문장에서 읽은 감정 단어에만 밑줄을 긋는다 (v1 시안). 서버가 문장에 실제로 있는 단어만 보내 준다
@@ -296,6 +301,10 @@ export default function HomeShell() {
   const [pending, setPending] = useState<DirectionId | null>(null); // 방향을 고르고 추천을 기다리는 중이면 그 방향
   // 하-2: 칩을 직접 고르지 않고 "그냥 골라 주세요"로 넘어갔는지. 이때는 칩이 아니라 그 줄에 "찾는 중" 표시를 한다
   const [skipped, setSkipped] = useState(false);
+  // 방향 칩을 고르면 추천을 바로 찾지 않고 영화의 결을 한 번 더 묻는다(12/23 태오). asking = 그때 고른 감정과 방향.
+  // moodPick = 그 질문에서 누른 것("skip"은 알아서 골라 주세요). 찾는 중 표시를 누른 줄에 붙이는 데 쓴다
+  const [asking, setAsking] = useState<Choice | null>(null);
+  const [moodPick, setMoodPick] = useState<MoodId | "skip" | null>(null);
   const [result, setResult] = useState<RecommendSuccess | null>(null);
   // 결과 화면에서 "이 영화로 볼게요"로 바꾼 후보의 영화 ID (태오 시안 11/30). 새 결과가 오면 풀린다
   const [swapId, setSwapId] = useState<number | null>(null);
@@ -546,6 +555,8 @@ export default function HomeShell() {
         setError(null);
         setRead(null);
         setPending(null);
+        setAsking(null);
+        setMoodPick(null);
         setPhase("reading");
       });
 
@@ -669,6 +680,7 @@ export default function HomeShell() {
           direction: choice.direction,
           ...(choice.emotionRead === false ? { emotion_read: false } : {}),
           ...(choice.skipped ? { direction_skipped: true } : {}),
+          ...(choice.mood ? { mood: choice.mood } : {}),
           // 최근 추천받은 영화. 없으면 칸 자체를 보내지 않는다
           ...(sentSeen.length ? { seen: sentSeen } : {}),
           // 싫어요한 영화. 마찬가지로 없으면 칸 자체를 보내지 않는다
@@ -813,6 +825,8 @@ export default function HomeShell() {
       setError(null);
       setRead(null);
       setPending(null);
+      setAsking(null);
+      setMoodPick(null);
       setResult(null);
       setSwapId(null);
     });
@@ -847,6 +861,17 @@ export default function HomeShell() {
       seq.current++;
       inFlight.current = false;
       const depth = historyDepth();
+      // 영화의 결을 묻는 중에 뒤로 가면 입력이 아니라 바로 앞의 방향 칩으로 간다. 방향 고르기 자리를 다시 만들어 둔다
+      if (depth === 0 && phase === "direction" && asking) {
+        deepenHistory(1);
+        swap(() => {
+          setPending(null);
+          setSlow(false);
+          setAsking(null);
+          setMoodPick(null);
+        });
+        return;
+      }
       // 그 깊이에 보여 줄 내용이 없으면(읽은 감정·받은 추천이 없음) 한 칸 더 뒤로 간다
       if ((depth === 1 && !read) || (depth >= 2 && !result)) {
         window.history.back();
@@ -854,6 +879,8 @@ export default function HomeShell() {
       }
       swap(() => {
         setPending(null);
+        setAsking(null); // 결과에서 뒤로 오면 결 질문이 아니라 방향 칩부터 다시 고른다
+        setMoodPick(null);
         setSlow(false);
         setError(null);
         // 질문 화면에서 앞으로 가기를 눌렀다 돌아온 경우에는 질문 화면에 그대로 둔다
@@ -870,7 +897,7 @@ export default function HomeShell() {
     };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
-  }, [read, result, swap]);
+  }, [read, result, swap, phase, asking]);
 
   // 오류 화면의 "다시 시도": 실패한 단계를 그대로 다시 한다
   const resend = () => {
@@ -939,7 +966,7 @@ export default function HomeShell() {
 
   // 방향 칩을 골랐을 때. isSkip = "그냥 골라 주세요": AI가 짐작한 방향이 있으면 그것, 없으면 감정의 기본 방향을 쓴다
   const chooseDirection = (direction: DirectionId, isSkip: boolean) => {
-    if (!read || pending) return;
+    if (!read || pending || asking) return;
     // matched_guess: AI가 강조해 둔 칩을 사용자가 직접 골랐는지. "그냥 골라 주세요"는 고른 것으로 치지 않는다
     // has_guess도 같이 보낸다: 짐작 적중률(matched_guess ÷ AI 짐작이 있었던 선택)을 이 이벤트 하나로 셀 수 있게 (서영 확인, 2026-11-26)
     const emotion = read.unknown
@@ -953,15 +980,54 @@ export default function HomeShell() {
       matched_guess: !isSkip && read.guess === direction,
     });
     setSkipped(isSkip);
+    const choice: Choice = {
+      emotion,
+      direction,
+      ...(read.unknown ? { emotionRead: false as const } : {}),
+      ...(isSkip ? { skipped: true as const } : {}),
+    };
+    // 칩을 직접 골랐으면 영화의 결을 한 번 더 묻는다. "그냥 골라 주세요"는 다 맡긴다는 뜻이라 묻지 않고 바로 찾는다
+    if (!isSkip && DIRECTION_MOODS[direction].length > 0) {
+      swap(() => {
+        setMoodPick(null);
+        setAsking(choice);
+      });
+      return;
+    }
+    void recommend(choice, { quiet: true, emotionWaitMs: emotionWait.current });
+  };
+
+  // 영화의 결을 골랐을 때. mood = null이면 "알아서 골라 주세요": 결 없이 고른 방향만으로 찾는다
+  const chooseMood = (mood: MoodId | null) => {
+    if (!asking || pending) return;
+    track("mood_select", {
+      emotion: asking.emotion,
+      direction: asking.direction,
+      mood: mood ?? "none",
+      is_skip: mood === null,
+    });
+    setMoodPick(mood ?? "skip");
     void recommend(
-      {
-        emotion,
-        direction,
-        ...(read.unknown ? { emotionRead: false as const } : {}),
-        ...(isSkip ? { skipped: true as const } : {}),
-      },
+      { ...asking, ...(mood ? { mood } : {}) },
       { quiet: true, emotionWaitMs: emotionWait.current },
     );
+  };
+
+  // 남은 단계 게이지에서 찬 칸 수. 지금 답하는 단계까지 채우므로, 세 칸이 다 차면 마지막 질문이다. 0이면 게이지를 숨긴다.
+  // "그냥 골라 주세요"는 결을 묻지 않고 바로 찾으므로 끝까지 채운다
+  const askStep =
+    phase === "reading"
+      ? 1
+      : phase === "direction"
+        ? asking || pending
+          ? 3
+          : 2
+        : 0;
+
+  // 결을 묻는 화면에서 "다시 고를게요": 방향 칩으로 돌아간다
+  const backToDirections = () => {
+    if (pending) return;
+    swap(() => setAsking(null));
   };
 
   // "이 감정이 아니에요": 처음 화면으로 돌아가 다시 적게 한다
@@ -1176,6 +1242,25 @@ export default function HomeShell() {
               }}
             >
               <Orb size={112} state={orbState} />
+            </div>
+            {/* 남은 단계 게이지 (12/23 태오): "질문이 더 있나?" 하고 불안하지 않게, 한 줄 → 방향 → 결 세 칸 중 어디인지 보여 준다.
+                질문이 바뀌며 흐려지는 내용 묶음 밖(오브 위)에 두어, 자리는 그대로이고 칸만 차오른다. 자리를 차지하지 않아 오브도 밀리지 않는다 */}
+            <div
+              className={`home-steps ${askStep > 0 ? "on" : ""}`}
+              {...(askStep > 0
+                ? {
+                    role: "progressbar",
+                    "aria-label": copy.direction.stepsLabel,
+                    "aria-valuemin": 0,
+                    "aria-valuemax": ASK_STEPS,
+                    "aria-valuenow": askStep,
+                    "aria-valuetext": copy.direction.stepsText(askStep, ASK_STEPS),
+                  }
+                : { "aria-hidden": true })}
+            >
+              {Array.from({ length: ASK_STEPS }, (_, i) => (
+                <span key={i} className={i < askStep ? "full" : ""} />
+              ))}
             </div>
           </div>
         )}
@@ -1411,6 +1496,90 @@ export default function HomeShell() {
 
               {phase === "direction" && read && (
                 <>
+                  {asking ? (
+                    <>
+                      {/* 영화의 결 한 번 더 묻기 (12/23 태오). 고른 칩의 문장을 받아 주고, 그 방향에 어울리는 결 세 가지를 보여 준다 */}
+                      <div className="home-rise mt-5 text-center">
+                        <p className="text-balance font-serif text-xl leading-8">
+                          {copy.direction.mood.echo(
+                            labelOf(read, asking.direction),
+                          )}
+                        </p>
+                        <p id="mood-q" className="mt-1 text-sm text-ink-muted">
+                          {copy.direction.mood.question}
+                        </p>
+                      </div>
+                      <ul
+                        aria-labelledby="mood-q"
+                        className="mt-6 flex flex-col items-stretch gap-2"
+                      >
+                        {DIRECTION_MOODS[asking.direction].map((mood, i) => {
+                          const on = pending !== null && moodPick === mood;
+                          return (
+                            <li
+                              key={mood}
+                              className="home-rise"
+                              style={delay(0.08 + i * 0.06)}
+                            >
+                              <button
+                                type="button"
+                                disabled={pending !== null}
+                                onClick={() => chooseMood(mood)}
+                                style={pending ? WAIT_SHIFT : undefined}
+                                className={`${dirRow} ${on ? "border-amber" : "border-transparent hover:border-white/15"} disabled:cursor-default ${pending && !on ? "scale-[0.98] opacity-40" : ""}`}
+                              >
+                                {on && (
+                                  <>
+                                    <span aria-hidden className="home-wait-glow" />
+                                    <span
+                                      aria-hidden
+                                      className="home-dots absolute right-4 top-1/2 flex -translate-y-1/2 gap-1"
+                                    >
+                                      <span className="size-1.5 rounded-full bg-amber-soft" />
+                                      <span className="size-1.5 rounded-full bg-amber-soft" />
+                                      <span className="size-1.5 rounded-full bg-amber-soft" />
+                                    </span>
+                                  </>
+                                )}
+                                {copy.direction.mood.labels[mood]}
+                              </button>
+                            </li>
+                          );
+                        })}
+                        {(!pending || moodPick === "skip") && (
+                          <li
+                            className="home-rise"
+                            style={delay(
+                              0.08 +
+                                DIRECTION_MOODS[asking.direction].length * 0.06,
+                            )}
+                          >
+                            <button
+                              type="button"
+                              disabled={pending !== null}
+                              onClick={() => chooseMood(null)}
+                              className={`flex min-h-11 w-full cursor-pointer items-center justify-center rounded-full text-sm transition-colors duration-200 disabled:cursor-default ${pending ? "text-amber-soft" : "text-ink-muted hover:text-ink"}`}
+                            >
+                              <span className="relative">
+                                {copy.direction.mood.skip}
+                                {pending && (
+                                  <span
+                                    aria-hidden
+                                    className="home-dots absolute left-full top-1/2 ml-2.5 flex -translate-y-1/2 gap-1"
+                                  >
+                                    <span className="size-1.5 rounded-full bg-amber-soft" />
+                                    <span className="size-1.5 rounded-full bg-amber-soft" />
+                                    <span className="size-1.5 rounded-full bg-amber-soft" />
+                                  </span>
+                                )}
+                              </span>
+                            </button>
+                          </li>
+                        )}
+                      </ul>
+                    </>
+                  ) : (
+                    <>
                   {/* 감정 방향 한 번 묻기 (v1 시안). 읽은 감정을 말해 주고, 그 감정에 맞는 방향 칩을 보여 준다 */}
                   {/* 감정을 못 읽었으면 "지금 마음이 ○○" 줄 없이 질문이 제목 자리에 온다 */}
                   <div className="home-rise mt-5 text-center">
@@ -1510,6 +1679,8 @@ export default function HomeShell() {
                       </li>
                     )}
                   </ul>
+                    </>
+                  )}
 
                   {pending ? (
                     // 방향을 고른 뒤 추천을 기다리는 동안: 화면은 그대로 두고 칩 아래에 이 한 줄이 뜬다.
@@ -1524,10 +1695,10 @@ export default function HomeShell() {
                   ) : (
                     <button
                       type="button"
-                      onClick={wrongEmotion}
+                      onClick={asking ? backToDirections : wrongEmotion}
                       className="mx-auto mt-auto min-h-11 cursor-pointer px-3 text-xs text-ink-muted underline underline-offset-4 hover:text-ink lg:mt-6"
                     >
-                      {copy.direction.notThis}
+                      {asking ? copy.direction.mood.back : copy.direction.notThis}
                     </button>
                   )}
                 </>
