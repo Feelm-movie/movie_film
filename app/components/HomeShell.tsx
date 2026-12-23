@@ -1044,6 +1044,7 @@ export default function HomeShell() {
 
   // "의견 남기기"를 눌렀을 때. 같이 보내는 값은 없다 (측정 계획서 4-6)
   const giveOpinion = () => track("opinion_click");
+  const shareClicked = (movieId: number) => track("share_click", { movie_id: movieId });
 
   const changeOtt = (next: OttId[]) => {
     // 사용자 속성을 먼저 바꿔서, 바로 뒤의 ott_select부터 새 값이 붙게 한다
@@ -1309,6 +1310,7 @@ export default function HomeShell() {
               onSwap={swapPick}
               onExpand={expandCandidates}
               onOpinion={giveOpinion}
+              onShare={shareClicked}
               onReport={reportComment}
             />
           )}
