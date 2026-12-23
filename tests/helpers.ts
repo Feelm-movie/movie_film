@@ -79,7 +79,8 @@ async function answer(route: Route, reply: Reply) {
 // keepOnboarding: 온보딩 자체를 보는 테스트(onboarding.spec.ts)는 저절로 누르지 않는다
 export async function mockApi(page: Page, handlers: { emotion?: Handler; recommend?: Handler } = {}, opts: { firstVisit?: boolean; keepOnboarding?: boolean } = {}) {
   if (!opts.keepOnboarding) {
-    await page.addLocatorHandler(page.getByRole("button", { name: copy.ott.onboard.skip, exact: true }), async (skip) => {
+    // 온보딩 안의 버튼만 본다. 만족도 카드에도 같은 이름의 "건너뛰기"가 있어서, 화면 전체에서 찾으면 그쪽을 누르려다 멈춘다
+    await page.addLocatorHandler(page.locator(".onb").getByRole("button", { name: copy.ott.onboard.skip, exact: true }), async (skip) => {
       await skip.click();
       await page.locator(".onb").waitFor({ state: "detached" });
     });

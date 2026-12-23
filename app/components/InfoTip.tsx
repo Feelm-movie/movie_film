@@ -9,6 +9,8 @@ import { Info } from "lucide-react";
 //   tap:   누름 → 기다리지 않고 나타난다
 type How = "hover" | "key" | "tap";
 
+const EDGE = 8; // 말풍선과 화면 끝 사이에 남기는 틈
+
 type Props = {
   /** 말풍선에 나오는 설명 */
   text: string;
@@ -31,9 +33,20 @@ export default function InfoTip({ text, label, side = "bottom", align = "center"
   const [how, setHow] = useState<How>("tap");
   const box = useRef<HTMLSpanElement>(null);
   const hovering = useRef(false); // 마우스가 아이콘이나 말풍선 위에 있는지
+  const tip = useRef<HTMLSpanElement>(null);
+  const [shift, setShift] = useState(0); // 말풍선이 화면 밖으로 나가지 않게 옆으로 옮기는 거리(px)
   const id = useId();
 
   const show = (by: How) => {
+    // 아이콘이 화면 끝에 가까우면 말풍선이 잘린다. 열 때마다 자리를 재서, 넘치는 만큼만 안쪽으로 민다.
+    // 나타나는 움직임(크기) 중에도 값이 흔들리지 않게 폭은 offsetWidth로 잰다
+    if (box.current && tip.current) {
+      const icon = box.current.getBoundingClientRect();
+      const width = tip.current.offsetWidth;
+      const left = align === "end" ? icon.right + 8 - width : icon.left + icon.width / 2 - width / 2; // 8 = 아래 -right-2
+      const max = document.documentElement.clientWidth - EDGE - width;
+      setShift(Math.max(EDGE, Math.min(left, max)) - left);
+    }
     setHow(by);
     setOpen(true);
   };
@@ -96,6 +109,7 @@ export default function InfoTip({ text, label, side = "bottom", align = "center"
           설명이 버튼 이름으로 이미 읽힐 때는 화면 읽기 프로그램에 한 번 더 읽히지 않게 숨긴다. 이름을 따로 줬을 때는 숨기지 않는다(버튼의 설명으로 읽힌다).
           아이콘 쪽 여백(pt-2 · pb-2)은 아이콘과 말풍선 사이의 틈이다. 틈까지 이 칸에 넣어 둬야 마우스가 건너가는 동안 닫히지 않는다 */}
       <span
+        ref={tip}
         id={label ? id : undefined}
         role={label ? "tooltip" : undefined}
         aria-hidden={label ? undefined : true}
@@ -103,6 +117,7 @@ export default function InfoTip({ text, label, side = "bottom", align = "center"
         data-how={how}
         data-side={side}
         data-align={align}
+        style={align === "end" ? { marginRight: -shift } : { marginLeft: shift }}
         className={`home-tip absolute z-10 w-max max-w-[240px] ${side === "top" ? "bottom-full pb-2" : "top-full pt-2"} ${align === "end" ? "-right-2" : "left-1/2 -translate-x-1/2"}`}
       >
         <span className="block rounded-lg border border-line bg-surface-2 px-2.5 py-1.5 text-left text-[11px] font-normal leading-4 text-ink shadow-lg">{text}</span>

@@ -23,12 +23,18 @@ async function openCard(page: Page, reply: object | ((body: unknown) => object) 
 }
 const card = (page: Page) => page.getByRole("region", { name: copy.review.label });
 const field = (page: Page) => card(page).getByRole("textbox", { name: copy.review.commentLabel });
+/** 접혀 있는 한줄평 칸: 높이 0으로 접히고 inert라 누르거나 초점이 갈 수 없다. 요소는 남아 있어 toBeHidden으로는 가릴 수 없다 */
+const expectFolded = async (page: Page) => {
+  const fold = card(page).locator("div[inert]").filter({ has: page.locator("form") });
+  await expect(fold).toHaveCount(1);
+  await expect.poll(async () => (await fold.boundingBox())!.height).toBe(0);
+};
 const sendBtn = (page: Page) => card(page).getByRole("button", { name: copy.review.commentSend });
 const choice = (page: Page, label: string) => card(page).getByRole("button", { name: label });
 
 test("표정을 고르면 한줄평 칸이 펼쳐지고 바로 쓸 수 있다", async ({ page }) => {
   await openCard(page);
-  await expect(field(page)).toBeHidden();
+  await expectFolded(page);
   await choice(page, "좋아졌어요").click();
   await expect(field(page)).toBeVisible();
   await expect(field(page)).toBeFocused();
@@ -43,11 +49,12 @@ test("표정을 고르면 한줄평 칸이 펼쳐지고 바로 쓸 수 있다", 
 test("남기기: 표정·글을 보내고, 감사 문구 뒤에 카드가 닫힌다", async ({ page }) => {
   const sent = await openCard(page);
   await choice(page, "좋아졌어요").click();
-  await field(page).fill("끝나고 여운이 오래 남아요");
-  await expect(card(page).getByText("13/40")).toBeVisible();
+  const text = "끝나고 여운이 오래 남아요";
+  await field(page).fill(text);
+  await expect(card(page).getByText(`${text.length}/40`)).toBeVisible();
   await field(page).press("Enter"); // 키보드만으로도 남길 수 있다
   await expect(card(page).getByRole("status")).toHaveText(copy.review.commentShown);
-  expect(sent).toEqual([{ movie_id: MOVIE.id, mood: "good", body: "끝나고 여운이 오래 남아요" }]);
+  expect(sent).toEqual([{ movie_id: MOVIE.id, mood: "good", body: text }]);
   await expect(card(page)).toHaveCount(0, { timeout: 5000 });
 });
 
@@ -82,7 +89,7 @@ test("아직 안 봤어요는 한줄평 칸을 열지 않는다", async ({ page 
   await openCard(page);
   await choice(page, copy.review.notYet).click();
   await expect(card(page).getByRole("status")).toHaveText(copy.review.thanks);
-  await expect(field(page)).toBeHidden();
+  await expectFolded(page);
 });
 
 for (const width of [360, 390, 412]) {

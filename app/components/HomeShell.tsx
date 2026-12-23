@@ -1,27 +1,19 @@
 "use client";
 
-import Link from "next/link";
 import {
-  Fragment,
   useCallback,
   useEffect,
   useRef,
   useState,
-  type CSSProperties,
 } from "react";
 import { flushSync } from "react-dom";
-import { ArrowRight, CircleAlert, RotateCw } from "lucide-react";
 import {
-  EMOTION_DIRECTIONS,
-  UNKNOWN_DIRECTIONS,
-  directionOptions,
   MAX_DISLIKED,
   type CommentMood,
   MAX_LIKED,
   MAX_PASSED,
   MAX_SHOWN,
   type DirectionId,
-  type EmotionId,
   type OttId,
   type Provider,
   type RecommendSuccess,
@@ -65,8 +57,7 @@ import {
   cleanToday,
   type TodayMovie,
 } from "@/lib/client/today";
-import { tmdbImage } from "@/lib/client/tmdb";
-import { initToss, onTossBack, openExternal } from "@/lib/client/toss";
+import { initToss, onTossBack } from "@/lib/client/toss";
 import {
   REVIEW_ASKED_KEY,
   WATCHED_KEY,
@@ -77,19 +68,24 @@ import {
   dueReview,
   type Watched,
 } from "@/lib/client/watched";
-import FaceIcon from "./FaceIcon";
 import ReviewCard, { type AfterMood } from "./ReviewCard";
-import FirstAsk, { softRise } from "./FirstAsk";
+import FirstAsk from "./FirstAsk";
 import Journal from "./Journal";
 import TabBar from "./TabBar";
 import { journalMovies, writeMood, writeResult } from "@/lib/client/journal";
 import { addToDrawer } from "@/lib/client/drawer";
-import InfoTip from "./InfoTip";
 import Orb, { type OrbState } from "./Orb";
 import OttPicker from "./OttPicker";
 import Picking, { shownRejects } from "./Picking";
 import Result, { type Considered, type Feedback } from "./Result";
-import RollingHint from "./RollingHint";
+import AskStep, { StepGauge } from "./home/AskStep";
+import {
+  UNKNOWN_EMOTION_OF,
+  type Choice,
+  type Read,
+} from "./home/directions";
+import InputStep, { INPUT_MAX } from "./home/InputStep";
+import { CrisisNotice, ErrorNotice, NoMoreNotice } from "./home/Notices";
 import "./home.css";
 
 // input 입력 → reading 감정 읽는 중 → direction 방향 한 번 묻기 → (추천을 기다린다) → picking 고르는 과정 연출 → result 결과(1편)
@@ -109,48 +105,6 @@ type Phase =
   | "noMore"
   | "result";
 type Sent = { text: string; chipId?: string };
-// 서버가 읽은 감정. guess = AI가 문장에서 짐작한 방향(칩을 미리 강조), keywords = 문장 속 감정 단어(밑줄)
-// unknown: 감정을 못 읽었을 때(태오 시안 11/30). 감정을 되묻지 않고 어느 감정에도 통하는 방향 칩 넷을 바로 보여 준다.
-// 이때 emotion은 자리만 채운 값이고, 실제로 보내는 감정은 고른 방향에 맞춰 UNKNOWN_EMOTION_OF에서 정한다
-type Read = {
-  emotion: EmotionId;
-  guess: DirectionId | null;
-  keywords: string[];
-  unknown?: boolean;
-};
-// 서버는 감정과 방향을 같이 받는다. 감정 없이 방향만 고른 사람에게는 그 방향을 가진 감정 중 가장 무난한 쪽을 쓴다(시안의 UNKNOWN_LINEUP과 같다)
-const UNKNOWN_EMOTION_OF: Partial<Record<DirectionId, EmotionId>> = {
-  rest: "tired",
-  laugh: "tired",
-  thrill: "listless",
-  energy: "tired",
-};
-// 문장에서 읽은 바람(guess)이 그 감정의 칩 목록에 없으면 맨 앞에 칩을 하나 더한다(설계 v2: "외로운데 힘 나는 영화"에 힘 얻기 칩이 없던 문제)
-const directionsOf = (r: Read): DirectionId[] => {
-  const options = directionOptions(r.emotion, !r.unknown);
-  return r.guess && !options.includes(r.guess)
-    ? [r.guess, ...options]
-    : options;
-};
-const defaultOf = (r: Read) =>
-  r.unknown ? UNKNOWN_DIRECTIONS[0] : EMOTION_DIRECTIONS[r.emotion].default;
-const labelOf = (r: Read, dir: DirectionId) =>
-  r.unknown
-    ? ((copy.direction.unknownLabels as Partial<Record<DirectionId, string>>)[
-        dir
-      ] ?? copy.direction.anyLabels[dir])
-    : ((
-        copy.direction.labels[r.emotion] as Partial<Record<DirectionId, string>>
-      )[dir] ?? copy.direction.anyLabels[dir]);
-// emotionRead: false = 감정을 못 읽어 emotion이 자리만 채운 값. 서버에 그대로 알려, 건네는 말이 감정을 단정하지 않게 한다(12/12)
-// skipped: true = "그냥 골라 주세요"로 정해진 방향. 서버에 알려, 건네는 말이 사용자가 그 방향을 고른 것처럼 말하지 않게 한다(12/12)
-type Choice = {
-  emotion: EmotionId;
-  direction: DirectionId;
-  emotionRead?: false;
-  skipped?: true;
-  mood?: MoodId; // 방향을 고른 뒤 한 번 더 물어 고른 영화의 결(12/23). 알아서 골라 주세요면 없다
-};
 // 만족도 카드 이벤트에 붙이는 값: 그 영화를 추천받았을 때의 추천 번호·감정·방향 칩. 예전 기록에는 없어서 그때는 보내지 않는다(track이 undefined를 뺀다)
 const reviewContext = (w: Watched) => ({
   recommendation_id: w.rec_id,
@@ -167,20 +121,12 @@ type Step =
       again?: boolean;
     };
 
-const INPUT_MAX = 300; // 서버도 같은 값으로 거절한다 (invalid_input)
-// 하-1(QA 11/27 "300자를 넘기면 안내 없이 잘려요"): 이만큼 남았을 때부터 입력창 아래에 글자 수를 보여 준다 (v1 시안 값)
-const INPUT_COUNT_FROM = INPUT_MAX - 50;
 const LEAVE_MS = 150; // 화면이 바뀔 때 나가는 내용이 흐려지는 시간
 const MIN_READING_MS = 1500; // 응답이 빨라도 읽는 장면은 이만큼 보여 준다 (v1 시안 값)
 const MIN_FINDING_MS = 700; // 다시 추천받기에서 문구가 번쩍 지나가지 않게 하는 최소 시간
 const SLOW_AFTER_MS = 10_000; // 이만큼 넘게 기다리면 문구를 바꾼다
 // 중-8: 방향을 고른 뒤에는 더 일찍 문구를 바꿔, 멈춘 게 아니라 아직 일하는 중임을 다시 알린다 (v1 시안 값)
 const FINDING_SLOW_MS = 3500;
-// 찾는 중에 칩이 흐려지고 살짝 물러나는 전환 (v1 시안: 확 들어와서 천천히 멈춘다)
-const WAIT_SHIFT: CSSProperties = {
-  transitionDuration: "500ms",
-  transitionTimingFunction: "cubic-bezier(0.1, 1, 0.1, 1)",
-};
 const NO_REJECTS: Reject[] = []; // 응답에 연출용 후보가 없을 때 쓰는 빈 목록 (매번 새로 만들지 않게 밖에 둔다)
 
 // 결과 화면의 "다른 후보도 고민했어요"에 넣을 후보: 고르는 과정 연출에 나온 후보 그대로다(0~4편, 우현 결정 11/27).
@@ -231,27 +177,7 @@ function viewOf(
   };
 }
 
-// 다시 시도해도 소용없는 오류(오늘은 쉬어요, 입력 문제)에는 "다시 시도" 버튼을 보여 주지 않는다
-const RETRYABLE: ClientError[] = [
-  "timeout",
-  "ai_invalid",
-  "no_provider",
-  "network",
-];
 
-const chipBase =
-  "home-press flex min-h-11 shrink-0 cursor-pointer items-center rounded-full border px-3.5 text-sm";
-const chipOff =
-  "border-white/15 bg-surface/70 text-ink hover:border-amber/50 hover:text-amber-soft";
-const chip = `${chipBase} ${chipOff}`;
-// 12/10 Figma "수정 / B1 한 줄 입력"(멘토 의견 반영): 예시 칩은 테두리 없는 불투명한 면, 모서리 12, 높이 44.
-// 아래 입력창이 알약 모양이라 칩은 다른 모양으로 구분한다
-const exampleChip =
-  "home-press flex h-11 shrink-0 cursor-pointer items-center rounded-xl bg-surface px-4 text-sm text-ink-muted transition-colors duration-200 hover:text-ink";
-// 12/10 Figma "수정 / 2 방향 고르기": 왼쪽 정렬 목록 줄, 높이 52, 모서리 14, 흰 글자. 강조(AI가 짐작한 방향, 방금 고른 방향)는 면을 그대로 두고 앰버 선 1.5만
-const dirRow =
-  "home-press relative flex h-13 w-full cursor-pointer items-center gap-2 rounded-[14px] border-[1.5px] bg-surface px-4 text-left text-sm text-ink";
-const delay = (s: number) => ({ "--rise-delay": `${s}s` }) as CSSProperties;
 
 // ── 뒤로 가기 (QA 중-6) ──
 // 주소는 그대로 두고 브라우저 방문 기록에 단계만 쌓는다. 그래야 뒤로 가기가 사이트 밖이 아니라 앞 단계로 간다.
@@ -265,8 +191,6 @@ const historyDepth = () =>
 const deepenHistory = (depth: number) => {
   if (historyDepth() < depth) window.history.pushState({ feelm: depth }, "");
 };
-
-const ASK_STEPS = 3; // 추천받기까지 답하는 단계: 한 줄, 방향, 결
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -326,13 +250,6 @@ export default function HomeShell() {
   // 질문 화면에서 막 넘어온 첫 화면인지. 그때만 내용이 위에서부터 느긋하게 차례로 떠오른다(질문 화면과 같은 박자).
   // 문장을 한 번 보낸 뒤에는 첫 화면으로 돌아와도 평소처럼 나온다
   const [entering, setEntering] = useState(false);
-  // 첫 화면의 덩이(제목 0 · 안내 1 · 칩 2 · 아래 묶음 3)가 떠오르는 박자. normal = 평소의 지연(초)
-  const riseAt = (i: number, normal?: number) =>
-    entering
-      ? softRise(0.1 + i * 0.24)
-      : normal === undefined
-        ? undefined
-        : delay(normal);
   const [storedSeen, saveSeen] = useStored<unknown>(SEEN_KEY, null);
   // 요청을 만드는 recommend는 useCallback이라 상태로 읽으면 옛 목록을 붙잡을 수 있다.
   // 그래서 ref에 두고, 저장할 때 바로 같이 바꾼다. 결과가 뜬 직후 "다른 영화 추천"을 눌러도 방금 본 영화가 빠진다
@@ -1243,25 +1160,8 @@ export default function HomeShell() {
             >
               <Orb size={112} state={orbState} />
             </div>
-            {/* 남은 단계 게이지 (12/23 태오): "질문이 더 있나?" 하고 불안하지 않게, 한 줄 → 방향 → 결 세 칸 중 어디인지 보여 준다.
-                질문이 바뀌며 흐려지는 내용 묶음 밖(오브 위)에 두어, 자리는 그대로이고 칸만 차오른다. 자리를 차지하지 않아 오브도 밀리지 않는다 */}
-            <div
-              className={`home-steps ${askStep > 0 ? "on" : ""}`}
-              {...(askStep > 0
-                ? {
-                    role: "progressbar",
-                    "aria-label": copy.direction.stepsLabel,
-                    "aria-valuemin": 0,
-                    "aria-valuemax": ASK_STEPS,
-                    "aria-valuenow": askStep,
-                    "aria-valuetext": copy.direction.stepsText(askStep, ASK_STEPS),
-                  }
-                : { "aria-hidden": true })}
-            >
-              {Array.from({ length: ASK_STEPS }, (_, i) => (
-                <span key={i} className={i < askStep ? "full" : ""} />
-              ))}
-            </div>
+            {/* 질문이 바뀌며 흐려지는 내용 묶음 밖에 두어, 자리는 그대로이고 칸만 차오른다 */}
+            <StepGauge step={askStep} />
           </div>
         )}
 
@@ -1284,58 +1184,24 @@ export default function HomeShell() {
           )}
 
           {phase === "input" && (
-            <>
-              <h1
-                className={`home-rise mt-4 whitespace-pre-line px-8 text-center font-serif text-xl leading-7`}
-                style={riseAt(0)}
-              >
-                {copy.input.title}
-              </h1>
-              <p
-                className={`home-rise mx-auto mt-3 max-w-[300px] px-2 text-center text-sm leading-5 text-ink-muted`}
-                style={riseAt(1, 0.06)}
-              >
-                {copy.input.guide}
-              </p>
-
-              {/* 글을 쓰지 않아도 되는 가장 쉬운 길. 누르면 그 문장이 바로 보내진다 */}
-              {/* 웹(1024px~): 칩은 언제나 위 3개 + 아래 2개, 가운데 정렬(11/27 시안, 12/3 태오). 폰은 그대로다.
-                  전에는 묶음 폭(440px)으로 맞췄는데 글꼴·화면에 따라 4 + 1이나 2 + 2 + 1로 깨져서, 세 번째 칩 뒤에서 줄을 강제로 바꾼다.
-                  안내 문장과의 사이는 높이가 넉넉하면 54px (11/27 저녁 시안 "입력 · 펼침 · 1440"). 값은 home.css의 --home-gap-*에 있다 */}
-              {/* 줄 바꿈용 빈 칸이 줄 사이 간격을 두 배로 만들지 않게, 웹에서는 줄 간격을 gap 대신 칩의 위아래 여백(4px씩 = 8px)으로 준다 */}
-              <ul
-                aria-label={copy.input.chipsLabel}
-                className="mt-6 flex flex-wrap justify-center gap-2 px-4 lg:mx-auto lg:mt-(--home-gap-chips) lg:w-full lg:gap-y-0 lg:px-0"
-              >
-                {copy.chips.map((c, i) => (
-                  <Fragment key={c.id}>
-                    {i === 3 && (
-                      <li
-                        aria-hidden
-                        className="hidden h-0 basis-full lg:block"
-                      />
-                    )}
-                    <li
-                      className="home-rise lg:my-1"
-                      style={riseAt(2, 0.12 + i * 0.04)}
-                    >
-                      <button
-                        type="button"
-                        onClick={() => {
-                          track("chip_click", { chip_id: c.id });
-                          send(c.label, c.id);
-                        }}
-                        className={exampleChip}
-                      >
-                        {c.label}
-                      </button>
-                    </li>
-                  </Fragment>
-                ))}
-              </ul>
-
-              {/* 본 뒤 만족도 카드: '보러 가기'를 누르고 3시간 넘게 지나 다시 왔을 때 한 번 (12/3 태오) */}
-              {review && (
+            <InputStep
+              draft={draft}
+              focused={inputFocused}
+              entering={entering}
+              onDraft={(text) => {
+                if (!typed.current) {
+                  typed.current = true;
+                  track("input_start");
+                }
+                setDraft(text);
+              }}
+              onFocusChange={setInputFocused}
+              onSend={() => send(draft)}
+              onChip={(text, chipId) => {
+                track("chip_click", { chip_id: chipId });
+                send(text, chipId);
+              }}
+              review={review && (
                 <ReviewCard
                   key={review.id}
                   movie={review}
@@ -1345,126 +1211,14 @@ export default function HomeShell() {
                   onClose={closeReview}
                 />
               )}
-
-              {/* 폰에서는 입력창이 화면 아래에 붙고, 넓은 화면에서는 칩 바로 아래에 온다 */}
-              {/* 웹: 높이가 넉넉하면 칩 아래 36px에 내 OTT 줄, 그 아래 28px에 입력창이 온다 (11/27 저녁 시안). 낮은 화면은 16px · 8px, 폰은 그대로다 */}
-              {/* 질문 화면에서 막 넘어왔을 때만 이 묶음도 맨 마지막 차례로 떠오른다. 평소에는 가만히 있는다 */}
-              <div
-                className={`home-dock mt-auto flex flex-col gap-2 px-4 pb-2 pt-6 lg:mt-(--home-gap-ott) lg:pt-0 ${entering ? "home-rise" : ""}`}
-                style={riseAt(3)}
-              >
-                <div className="lg:mb-(--home-gap-input)">
-                  <OttPicker
-                    value={myOtt}
-                    ready={ottReady}
-                    onChange={changeOtt}
-                  />
-                </div>
-                <form
-                  className="relative"
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    send(draft);
-                  }}
-                >
-                  <label>
-                    <span className="sr-only">{copy.input.label}</span>
-                    <input
-                      value={draft}
-                      onChange={(e) => {
-                        if (!typed.current) {
-                          typed.current = true;
-                          track("input_start");
-                        }
-                        setDraft(e.target.value);
-                      }}
-                      maxLength={INPUT_MAX}
-                      aria-invalid={
-                        draft.length >= INPUT_MAX ? true : undefined
-                      }
-                      aria-describedby={
-                        draft.length >= INPUT_MAX ? "input-limit" : undefined
-                      }
-                      onFocus={() => setInputFocused(true)}
-                      onBlur={() => setInputFocused(false)}
-                      enterKeyHint="send"
-                      autoComplete="off"
-                      className="h-14 w-full rounded-full border border-white/25 bg-surface/80 pl-6 pr-14 text-base text-ink backdrop-blur-md transition-colors duration-300 placeholder:text-ink-muted focus:border-amber/60"
-                    />
-                    {/* 예시 문장 (11/30 태오 시안): 아직 아무것도 안 썼을 때만 보인다. 일곱 문장이 돌아가며 굴러 바뀌고, 입력창에 들어가 있는 동안에는 멈춘다.
-                        진짜 placeholder가 아니라 입력창 위에 얹은 글자다. 글자를 쓰면 placeholder처럼 바로 사라진다(칠 때마다 보는 곳이라 움직임을 넣지 않는다) */}
-                    {!draft && (
-                      <RollingHint
-                        prefix={copy.input.hintPrefix}
-                        items={copy.input.hints}
-                        paused={inputFocused}
-                      />
-                    )}
-                  </label>
-                  <button
-                    type="submit"
-                    aria-label={copy.input.submit}
-                    disabled={!draft.trim()}
-                    className={`home-press absolute right-1.5 top-1/2 grid size-11 -translate-y-1/2 cursor-pointer place-items-center rounded-full bg-amber text-black hover:bg-amber-soft disabled:cursor-default disabled:bg-transparent disabled:text-ink-muted`}
-                  >
-                    <ArrowRight size={18} aria-hidden />
-                  </button>
-                </form>
-                {/* 하-1 입력창 아래 안내 (v1 시안): 250자부터 글자 수가 보이고, 300자를 다 채우면 더 들어가지 않는 이유를 알려 준다.
-                    자리를 미리 잡아 두지 않고 뜰 때만 한 줄이 생긴다. 글자를 칠 때마다 보이는 곳이라 움직임은 넣지 않는다 */}
-                {draft.length >= INPUT_COUNT_FROM && (
-                  <div className="flex items-start justify-between gap-3 px-2">
-                    <p
-                      id="input-limit"
-                      role="alert"
-                      className="flex items-center gap-1.5 text-left text-sm text-danger"
-                    >
-                      {draft.length >= INPUT_MAX && (
-                        <>
-                          <CircleAlert
-                            size={14}
-                            aria-hidden
-                            className="shrink-0"
-                          />
-                          {copy.input.tooLong}
-                        </>
-                      )}
-                    </p>
-                    <p
-                      className={`shrink-0 text-xs tabular-nums ${draft.length >= INPUT_MAX ? "text-danger" : "text-ink-muted"}`}
-                    >
-                      {draft.length} / {INPUT_MAX}
-                    </p>
-                  </div>
-                )}
-              </div>
-              {/* 안내 줄과 링크는 입력창 묶음 밖에 둔다(12/22). 세로가 짧은 폰에서 입력창 묶음만 화면 아래에 붙고, 이 줄들은 내리면 보인다 */}
-              <div
-                className={`flex flex-col gap-2 px-4 pb-5 ${entering ? "home-rise" : ""}`}
-                style={riseAt(3)}
-              >
-                {/* 개인정보 안내 (11/30 태오 시안): 한 줄에는 "내 글이 남나?"만 두고, 어디로 가는지는 ⓘ 말풍선에 둔다.
-                    화면 아래쪽이라 말풍선은 위로 뜨고, 아이콘이 줄 끝에 있어 오른쪽에 맞춘다 */}
-                <p className="mt-1 flex items-center justify-center gap-1.5 text-center text-[11px] leading-relaxed text-ink-muted">
-                  {copy.input.privacyLine}
-                  <InfoTip
-                    text={copy.input.privacyTip}
-                    label={copy.input.privacyTipLabel}
-                    side="top"
-                    align="end"
-                  />
-                </p>
-                {/* 처리방침과 약관으로 가는 길. 글자는 작게 두되 누르는 자리는 44px로 넓힌다 */}
-                <p className="-mt-2 flex items-center justify-center gap-4 text-[11px] text-ink-muted">
-                  <Link href="/privacy" className="inline-flex min-h-11 items-center underline underline-offset-4 hover:text-ink">
-                    {copy.input.legalPrivacy}
-                  </Link>
-                  <Link href="/terms" className="inline-flex min-h-11 items-center underline underline-offset-4 hover:text-ink">
-                    {copy.input.legalTerms}
-                  </Link>
-                </p>
-              </div>
-            </>
+              ott={
+                <OttPicker
+                  value={myOtt}
+                  ready={ottReady}
+                  onChange={changeOtt}
+                />
+              }
+            />
           )}
 
           {(phase === "reading" ||
@@ -1495,365 +1249,40 @@ export default function HomeShell() {
               )}
 
               {phase === "direction" && read && (
-                <>
-                  {asking ? (
-                    <>
-                      {/* 영화의 결 한 번 더 묻기 (12/23 태오). 고른 칩의 문장을 받아 주고, 그 방향에 어울리는 결 세 가지를 보여 준다 */}
-                      <div className="home-rise mt-5 text-center">
-                        <p className="text-balance font-serif text-xl leading-8">
-                          {copy.direction.mood.echo(
-                            labelOf(read, asking.direction),
-                          )}
-                        </p>
-                        <p id="mood-q" className="mt-1 text-sm text-ink-muted">
-                          {copy.direction.mood.question}
-                        </p>
-                      </div>
-                      <ul
-                        aria-labelledby="mood-q"
-                        className="mt-6 flex flex-col items-stretch gap-2"
-                      >
-                        {DIRECTION_MOODS[asking.direction].map((mood, i) => {
-                          const on = pending !== null && moodPick === mood;
-                          return (
-                            <li
-                              key={mood}
-                              className="home-rise"
-                              style={delay(0.08 + i * 0.06)}
-                            >
-                              <button
-                                type="button"
-                                disabled={pending !== null}
-                                onClick={() => chooseMood(mood)}
-                                style={pending ? WAIT_SHIFT : undefined}
-                                className={`${dirRow} ${on ? "border-amber" : "border-transparent hover:border-white/15"} disabled:cursor-default ${pending && !on ? "scale-[0.98] opacity-40" : ""}`}
-                              >
-                                {on && (
-                                  <>
-                                    <span aria-hidden className="home-wait-glow" />
-                                    <span
-                                      aria-hidden
-                                      className="home-dots absolute right-4 top-1/2 flex -translate-y-1/2 gap-1"
-                                    >
-                                      <span className="size-1.5 rounded-full bg-amber-soft" />
-                                      <span className="size-1.5 rounded-full bg-amber-soft" />
-                                      <span className="size-1.5 rounded-full bg-amber-soft" />
-                                    </span>
-                                  </>
-                                )}
-                                {copy.direction.mood.labels[mood]}
-                              </button>
-                            </li>
-                          );
-                        })}
-                        {(!pending || moodPick === "skip") && (
-                          <li
-                            className="home-rise"
-                            style={delay(
-                              0.08 +
-                                DIRECTION_MOODS[asking.direction].length * 0.06,
-                            )}
-                          >
-                            <button
-                              type="button"
-                              disabled={pending !== null}
-                              onClick={() => chooseMood(null)}
-                              className={`flex min-h-11 w-full cursor-pointer items-center justify-center rounded-full text-sm transition-colors duration-200 disabled:cursor-default ${pending ? "text-amber-soft" : "text-ink-muted hover:text-ink"}`}
-                            >
-                              <span className="relative">
-                                {copy.direction.mood.skip}
-                                {pending && (
-                                  <span
-                                    aria-hidden
-                                    className="home-dots absolute left-full top-1/2 ml-2.5 flex -translate-y-1/2 gap-1"
-                                  >
-                                    <span className="size-1.5 rounded-full bg-amber-soft" />
-                                    <span className="size-1.5 rounded-full bg-amber-soft" />
-                                    <span className="size-1.5 rounded-full bg-amber-soft" />
-                                  </span>
-                                )}
-                              </span>
-                            </button>
-                          </li>
-                        )}
-                      </ul>
-                    </>
-                  ) : (
-                    <>
-                  {/* 감정 방향 한 번 묻기 (v1 시안). 읽은 감정을 말해 주고, 그 감정에 맞는 방향 칩을 보여 준다 */}
-                  {/* 감정을 못 읽었으면 "지금 마음이 ○○" 줄 없이 질문이 제목 자리에 온다 */}
-                  <div className="home-rise mt-5 text-center">
-                    {read.unknown ? (
-                      <p id="dir-q" className="font-serif text-xl leading-8">
-                        {copy.direction.question}
-                      </p>
-                    ) : (
-                      <>
-                        <p className="font-serif text-xl leading-8">
-                          {copy.direction.lead}{" "}
-                          <span className="text-amber-soft">
-                            {copy.direction.feel[read.emotion]}
-                          </span>
-                        </p>
-                        <p id="dir-q" className="mt-1 text-sm text-ink-muted">
-                          {copy.direction.question}
-                        </p>
-                      </>
-                    )}
-                  </div>
-
-                  <ul
-                    aria-labelledby="dir-q"
-                    className="mt-6 flex flex-col items-stretch gap-2"
-                  >
-                    {directionsOf(read).map((dir, i) => {
-                      // AI가 문장에서 짐작한 방향은 미리 강조해 둔다. 맞아도 한 번은 묻는다. 고른 뒤에는 고른 칩만 강조한다.
-                      // 하-2(QA 11/27 "그냥 골라 주세요를 누르면 위 칩이 저절로 눌린 것처럼 보여요"):
-                      // 건너뛰었을 때는 어떤 칩도 켜지 않는다. 서버에는 짐작한 방향을 보내지만, 사용자가 누른 건 칩이 아니기 때문이다
-                      const on = pending
-                        ? !skipped && pending === dir
-                        : read.guess === dir;
-                      return (
-                        <li
-                          key={dir}
-                          className="home-rise"
-                          style={delay(0.08 + i * 0.06)}
-                        >
-                          {/* 왼쪽 표정은 방향의 종류를 한눈에 알려 준다 */}
-                          <button
-                            type="button"
-                            disabled={pending !== null}
-                            onClick={() => chooseDirection(dir, false)}
-                            style={pending ? WAIT_SHIFT : undefined}
-                            className={`${dirRow} ${on ? "border-amber" : "border-transparent hover:border-white/15"} disabled:cursor-default ${pending && !on ? "scale-[0.98] opacity-40" : ""}`}
-                          >
-                            {/* 중-8 찾는 중: 고른 칩이 숨 쉬듯 빛나고, 오른쪽(표정 아이콘의 반대편)에서 점 세 개가 차례로 뛴다. 나머지 칩은 흐려지며 물러난다 */}
-                            {pending && on && (
-                              <>
-                                <span aria-hidden className="home-wait-glow" />
-                                <span
-                                  aria-hidden
-                                  className="home-dots absolute right-4 top-1/2 flex -translate-y-1/2 gap-1"
-                                >
-                                  <span className="size-1.5 rounded-full bg-amber-soft" />
-                                  <span className="size-1.5 rounded-full bg-amber-soft" />
-                                  <span className="size-1.5 rounded-full bg-amber-soft" />
-                                </span>
-                              </>
-                            )}
-                            <FaceIcon kind={dir} className="shrink-0" />
-                            {labelOf(read, dir)}
-                          </button>
-                        </li>
-                      );
-                    })}
-                    {/* 칩을 골랐으면 이 줄은 사라지고, 이 줄을 눌렀으면 이 줄이 "누른 곳"으로 남는다: 글자가 켜지고 옆에서 점 세 개가 뛴다.
-                        점은 글자 옆에 겹쳐 놓아서, 나타날 때 글자가 옆으로 밀리지 않는다 */}
-                    {(!pending || skipped) && (
-                      <li
-                        className="home-rise"
-                        style={delay(0.08 + directionsOf(read).length * 0.06)}
-                      >
-                        <button
-                          type="button"
-                          disabled={pending !== null}
-                          onClick={() =>
-                            chooseDirection(read.guess ?? defaultOf(read), true)
-                          }
-                          className={`flex min-h-11 w-full cursor-pointer items-center justify-center rounded-full text-sm transition-colors duration-200 disabled:cursor-default ${pending ? "text-amber-soft" : "text-ink-muted hover:text-ink"}`}
-                        >
-                          <span className="relative">
-                            {copy.direction.skip}
-                            {pending && (
-                              <span
-                                aria-hidden
-                                className="home-dots absolute left-full top-1/2 ml-2.5 flex -translate-y-1/2 gap-1"
-                              >
-                                <span className="size-1.5 rounded-full bg-amber-soft" />
-                                <span className="size-1.5 rounded-full bg-amber-soft" />
-                                <span className="size-1.5 rounded-full bg-amber-soft" />
-                              </span>
-                            )}
-                          </span>
-                        </button>
-                      </li>
-                    )}
-                  </ul>
-                    </>
-                  )}
-
-                  {pending ? (
-                    // 방향을 고른 뒤 추천을 기다리는 동안: 화면은 그대로 두고 칩 아래에 이 한 줄이 뜬다.
-                    // 문구가 바뀌면 다시 떠올라서, 바뀐 걸 눈치챌 수 있다
-                    <p
-                      key={slow ? "slow" : "find"}
-                      role="status"
-                      className="home-rise mt-6 text-center font-serif text-lg leading-7"
-                    >
-                      {slow ? copy.reading.slow : copy.reading.finding}
-                    </p>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={asking ? backToDirections : wrongEmotion}
-                      className="mx-auto mt-auto min-h-11 cursor-pointer px-3 text-xs text-ink-muted underline underline-offset-4 hover:text-ink lg:mt-6"
-                    >
-                      {asking ? copy.direction.mood.back : copy.direction.notThis}
-                    </button>
-                  )}
-                </>
+                <AskStep
+                  read={read}
+                  asking={asking}
+                  pending={pending}
+                  moodPick={moodPick}
+                  skipped={skipped}
+                  slow={slow}
+                  onDirection={chooseDirection}
+                  onMood={chooseMood}
+                  onBack={backToDirections}
+                  onWrongEmotion={wrongEmotion}
+                />
               )}
             </div>
           )}
 
           {phase === "crisis" && (
-            <div className="flex flex-1 flex-col items-center px-6 pb-6 text-center">
-              <h1 className={`home-rise mt-6 font-serif text-xl leading-8`}>
-                {copy.crisis.title}
-              </h1>
-              <p
-                className={`home-rise mx-auto mt-3 max-w-[300px] text-sm leading-relaxed text-ink-muted`}
-                style={delay(0.08)}
-              >
-                {copy.crisis.body}
-              </p>
-
-              {/* 109는 번호만 크게 안내한다. 폰·PC 모두 전화 걸기 버튼은 두지 않는다 (설계 문서 1.10.4, 11/27 PO 결정) */}
-              <div
-                className={`home-rise mt-8 flex w-full flex-col items-center gap-1`}
-                style={delay(0.16)}
-              >
-                <p className="font-serif text-5xl font-semibold leading-none text-amber-soft">
-                  109
-                </p>
-                <p className="mt-2 text-sm text-ink-muted">
-                  {copy.crisis.pcHint}
-                </p>
-              </div>
-
-              {/* 같은 문장으로 위기 확인만 건너뛰고 감정 읽기부터 다시 한다 */}
-              <button
-                type="button"
-                onClick={continueAfterCrisis}
-                className={`${chip} mt-auto w-full justify-center lg:mt-10`}
-              >
-                {copy.crisis.next}
-              </button>
-            </div>
+            <CrisisNotice onContinue={continueAfterCrisis} />
           )}
 
           {phase === "error" && error && (
-            <div
-              role="alert"
-              className="flex flex-1 flex-col items-center px-6 pb-6 text-center"
-            >
-              <h1
-                className={`home-rise mt-6 whitespace-pre-line font-serif text-xl leading-8`}
-              >
-                {copy.error.messages[error]}
-              </h1>
-              {/* 하루 한도를 다 썼을 때: 막다른 길 대신 오늘 만난 영화를 다시 보여 주고 바로 보러 가게 한다 (12/3 태오) */}
-              {error === "daily_cap" && cleanToday(storedToday).length > 0 && (
-                <section
-                  aria-labelledby="today-label"
-                  className="home-rise mt-8 w-full text-left"
-                  style={delay(0.04)}
-                >
-                  <h2 id="today-label" className="text-sm text-ink-muted">
-                    {copy.today.label}
-                  </h2>
-                  <ul className="mt-3 flex flex-col gap-2">
-                    {cleanToday(storedToday).map((m) => (
-                      <li
-                        key={m.id}
-                        className="flex min-w-0 items-center gap-3 rounded-2xl bg-surface/70 p-2 pr-3"
-                      >
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                          src={tmdbImage(m.poster, "w92")}
-                          alt=""
-                          width={40}
-                          height={60}
-                          className="h-15 w-10 shrink-0 rounded-md object-cover"
-                        />
-                        <span className="min-w-0 flex-1 truncate text-base text-ink">
-                          {m.title}
-                        </span>
-                        {m.go && (
-                          <a
-                            href={m.go.url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            onClick={(e) => {
-                              goToday(m);
-                              openExternal(e, m.go?.url ?? ""); // 토스에서는 openURL로 연다. 웹에서는 링크의 새 탭 동작 그대로
-                            }}
-                            className="home-press inline-flex min-h-11 shrink-0 items-center rounded-full border border-white/15 px-3.5 text-sm text-ink hover:border-amber/50 hover:text-amber-soft"
-                          >
-                            {copy.ott.names[m.go.id]}
-                            {copy.today.go}
-                          </a>
-                        )}
-                      </li>
-                    ))}
-                  </ul>
-                </section>
-              )}
-              <div
-                className={`home-rise mt-auto flex w-full flex-col gap-2 lg:mt-10`}
-                style={delay(0.08)}
-              >
-                {RETRYABLE.includes(error) && (
-                  <button
-                    type="button"
-                    onClick={resend}
-                    className={`home-press flex min-h-14 w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-amber text-base font-semibold text-black hover:bg-amber-soft`}
-                  >
-                    <RotateCw size={18} aria-hidden />
-                    {copy.error.retry}
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={reset}
-                  className={`${chip} w-full justify-center`}
-                >
-                  {copy.error.back}
-                </button>
-              </div>
-            </div>
+            <ErrorNotice
+              error={error}
+              today={cleanToday(storedToday)}
+              onToday={goToday}
+              onRetry={resend}
+              onReset={reset}
+            />
           )}
 
           {/* 다른 영화 추천을 거듭 눌러 보여 줄 영화가 없을 때 (11/27 태오 시안): 오류 안내와 같은 자리, 같은 모양.
               오류가 아니라서 role은 status이고, "다시 시도"는 없다. 본 영화를 다시 꺼내지 않는다 */}
           {phase === "noMore" && result && (
-            <div className="flex flex-1 flex-col items-center px-6 pb-6 text-center">
-              <h1
-                role="status"
-                className="home-rise mt-6 whitespace-pre-line font-serif text-xl leading-8"
-              >
-                {copy.noMore.message}
-              </h1>
-              <div
-                className="home-rise mt-auto flex w-full flex-col gap-2 lg:mt-10"
-                style={delay(0.08)}
-              >
-                <button
-                  type="button"
-                  onClick={reset}
-                  className="home-press flex min-h-14 w-full cursor-pointer items-center justify-center rounded-full bg-amber text-base font-semibold text-black hover:bg-amber-soft"
-                >
-                  {copy.noMore.fresh}
-                </button>
-                <button
-                  type="button"
-                  onClick={backToResult}
-                  className={`${chip} w-full justify-center`}
-                >
-                  {copy.noMore.back}
-                </button>
-              </div>
-            </div>
+            <NoMoreNotice onReset={reset} onBack={backToResult} />
           )}
 
           {phase === "picking" && result && (
