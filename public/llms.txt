@@ -27,6 +27,7 @@
 
 - [첫 화면](https://moviefilm-kappa.vercel.app/): 기분을 적고 영화를 추천받는 곳
 - [Feelm 소개](https://moviefilm-kappa.vercel.app/about): 쓰는 법, 만든 이유, 자주 묻는 것
+- [오늘 같은 날 볼 영화](https://moviefilm-kappa.vercel.app/mood): 기분별로 Feelm이 고른 영화 목록
 - [개인정보 처리방침](https://moviefilm-kappa.vercel.app/privacy)
 - [이용약관](https://moviefilm-kappa.vercel.app/terms)
 

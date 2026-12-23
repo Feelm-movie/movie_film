@@ -11,6 +11,7 @@ export const about = {
   lead: "Feelm(필름)은 오늘 기분을 한 줄 적으면, 내가 보는 OTT에서 바로 볼 수 있는 영화를 골라 주는 무료 웹 서비스예요. 영화를 잘 몰라도 괜찮아요. 오늘 있었던 일만 적으면 돼요.",
   home: "첫 화면으로",
   start: "지금 한 줄 적어 보기",
+  moodLink: "오늘 같은 날 볼 영화",
   sections: [
     {
       id: "how",
