@@ -89,7 +89,7 @@
 필요한 것: Node.js 20 이상
 
 ```bat
-git clone https://github.com/taeolee1310/movie_film.git
+git clone https://github.com/Feelm-movie/movie_film.git
 cd movie_film
 npm install
 npm run dev -- --hostname 127.0.0.1
