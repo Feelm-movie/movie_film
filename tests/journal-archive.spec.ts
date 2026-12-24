@@ -313,8 +313,8 @@ test.describe("보관함", () => {
         () => (window as unknown as { played: number[] }).played.length,
       );
     const jr = await openPaper(page);
-    // 종이 소리 세 개가 모두 준비될 때까지 기다린다(준비 전에 누르면 뒤늦은 소리를 일부러 내지 않는다)
-    const sizes = ["riffle", "page_1", "page_2"].map(
+    // 종이 소리가 모두 준비될 때까지 기다린다(준비 전에 누르면 뒤늦은 소리를 일부러 내지 않는다)
+    const sizes = ["riffle", "page_1", "page_2", "switch"].map(
       (n) => statSync(`public/sounds/paper/${n}.wav`).size,
     );
     await expect
@@ -343,6 +343,133 @@ test.describe("보관함", () => {
     await jr.locator(".ja-head").first().click();
     await expect(jr.locator(".ja-entry[data-open]")).toHaveCount(1);
     expect(await played()).toBe(before + 3);
+  });
+
+  const stored = (page: Page) =>
+    page.evaluate(() => {
+      const read = (k: string) => JSON.parse(localStorage.getItem(k) ?? "[]");
+      return {
+        pages: read("feelm:journal").map((p: { id: string }) => p.id),
+        drawer: read("feelm:drawer").map((m: { id: number }) => m.id),
+      };
+    });
+
+  test("보관함에서 기록을 지우면 먼저 묻고, 그 영화의 다른 기록이 없을 때만 포스터도 빠진다", async ({
+    page,
+  }) => {
+    const jr = await openDrawer(page, [
+      sheet("2026-12-10", parasite, "처음 본 날", 1),
+      sheet("2026-12-19", parasite, "다시 본 날", 2),
+    ]);
+    await jr.getByRole("button", { name: j.archiveOpen }).click();
+    const entries = jr.locator(".ja-entry");
+    const open = jr.locator(".ja-entry[data-open]");
+    await entries.first().locator(".ja-head").click();
+    const ask = open.getByRole("group");
+    const eraser = open.getByRole("button", { name: j.erase, expanded: false });
+
+    // 그대로 두기와 뒤로 가기는 묻는 칸만 접는다
+    await eraser.click();
+    await expect(ask).toContainText(j.eraseAsk);
+    await expect(ask).not.toContainText(j.eraseWithPoster);
+    await expect(ask.getByRole("button", { name: j.eraseKeep })).toBeFocused();
+    await ask.getByRole("button", { name: j.eraseKeep }).click();
+    await expect(ask).toBeHidden();
+    await eraser.click();
+    await expect(ask).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(ask).toBeHidden();
+    await expect(entries).toHaveCount(2);
+
+    // 다른 기록이 남아 있으면 포스터는 그대로다
+    await eraser.click();
+    await ask.getByRole("button", { name: j.erase }).click();
+    await expect(entries).toHaveCount(1);
+    expect(await stored(page)).toEqual({
+      pages: ["2026-12-10"],
+      drawer: [parasite.id],
+    });
+
+    // 마지막 기록이면 포스터도 함께 빠지고, 빈 보관함에 머물지 않는다
+    await entries.first().locator(".ja-head").click();
+    await eraser.click();
+    await expect(ask).toContainText(j.eraseWithPoster);
+    await ask.getByRole("button", { name: j.erase }).click();
+    await expect(jr.locator(".ja")).toHaveCount(0);
+    expect(await stored(page)).toEqual({ pages: [], drawer: [] });
+  });
+
+  test("쓰는 종이에서 지우면 그 장이 사라지고 옆 장이 자리를 잡는다", async ({
+    page,
+  }) => {
+    const jr = await openPaper(page, MANY);
+    const slots = jr.locator(".jr-slot");
+    await expect(slots).toHaveCount(6); // 다섯 장과 오늘의 빈 종이
+    const offCenter = () =>
+      jr.locator(".jr-rail").evaluate((r) => {
+        const on = r.querySelector(".jr-on")!.getBoundingClientRect();
+        return Math.round(Math.abs(on.left + on.width / 2 - innerWidth / 2));
+      });
+    // 아직 아무것도 남지 않은 오늘 종이에는 지우기가 없다
+    await jr.getByRole("button", { name: j.cancel }).click();
+    await expect(
+      slots.last().getByRole("button", { name: j.erase }),
+    ).toHaveCount(0);
+    await jr.getByRole("button", { name: j.prev, exact: true }).click();
+    const paper = jr.locator(".jr-paper.jr-on");
+    await expect(paper.locator(".jr-note")).toHaveText(
+      "계단 장면이 오래 남았다",
+    );
+    await paper.getByRole("button", { name: j.erase, expanded: false }).click();
+    await expect.poll(offCenter).toBeLessThan(3); // 넘어오는 도중에 눌러도 이전 종이로 돌아가지 않는다
+    await paper
+      .getByRole("group")
+      .getByRole("button", { name: j.erase })
+      .click();
+    await expect(slots).toHaveCount(5);
+    expect((await stored(page)).pages).not.toContain("2026-12-19");
+    // 가운데에 다음 장이 와 있다
+    await expect.poll(offCenter).toBeLessThan(3);
+  });
+
+  test("기록이 있는 포스터를 밀면 묻고, 지우면 기록도 함께 없어진다", async ({
+    page,
+  }) => {
+    const jr = await openDrawer(page);
+    const card = jr.getByRole("button", { name: parasite.title, exact: true });
+    const ask = jr.locator(".tp-erase").getByRole("group");
+    const n = await jr.locator(".tp-card").count();
+    const swipe = async () => {
+      const b = (await card.boundingBox())!;
+      const [x, y] = [b.x + b.width - 6, b.y + b.height / 2];
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.waitForTimeout(450);
+      await page.mouse.move(x, y - b.height * 0.6, { steps: 6 });
+      await page.mouse.up();
+    };
+    await swipe();
+    await expect(ask).toContainText(j.erasePoster(1));
+    await ask.getByRole("button", { name: j.eraseKeep }).click();
+    await expect(ask).toBeHidden();
+    await expect(jr.locator(".tp-card")).toHaveCount(n);
+    expect((await stored(page)).pages).toContain("2026-12-19");
+
+    // 뒤로 가기는 그대로 두기와 같다. 키보드로는 Delete
+    await card.focus();
+    await page.keyboard.press("Delete");
+    await expect(ask).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(ask).toBeHidden();
+    await expect(jr.locator(".tp-card")).toHaveCount(n);
+
+    await swipe();
+    await ask.getByRole("button", { name: j.erase }).click();
+    await expect(jr.locator(".tp-card")).toHaveCount(n - 1);
+    const left = await stored(page);
+    expect(left.pages).not.toContain("2026-12-19");
+    expect(left.pages).toContain("2026-11-28"); // 다른 날의 글은 그대로다
+    expect(left.drawer).toEqual([]);
   });
 
   test("남긴 글이 없으면 보관함 보기 버튼이 없다", async ({ page }) => {

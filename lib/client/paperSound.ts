@@ -4,11 +4,11 @@ import { loadTypeSoundOn, soundContext } from "./typeSound";
 // 타자 소리와 같은 로컬 Stable Audio 3로 만들었다(public/sounds/paper). 쓰는 화면의 소리 버튼을 끄면 함께 꺼진다.
 export type PaperSoundKind = "riffle" | "shuffle" | "open" | "close";
 
-const FILES = ["riffle", "page_1", "page_2"] as const;
+const FILES = ["riffle", "page_1", "page_2", "switch"] as const;
 // 타자 소리보다 조용하게. 접는 소리는 펼치는 소리보다 작고 짧다
 const PLAY: Record<PaperSoundKind, { gain: number; rate: number }> = {
   riffle: { gain: 0.2, rate: 1 },
-  shuffle: { gain: 0.14, rate: 1.2 }, // 그리드와 목록을 바꿀 때
+  shuffle: { gain: 0.09, rate: 1 }, // 그리드와 목록을 바꿀 때: 얇은 종이가 살짝 스치는 짧은 소리(12/24 태오: 여러 장 넘기는 소리는 크고 투박했다)
   open: { gain: 0.16, rate: 1 },
   close: { gain: 0.09, rate: 1.15 },
 };
@@ -44,8 +44,13 @@ export function playPaperSound(kind: PaperSoundKind) {
   void load(ac)
     .then((buffers) => {
       if (performance.now() - asked > 250) return; // 움직임이 끝난 뒤에 뒤늦게 울리지 않게
-      const single = kind === "open" || kind === "close";
-      const buffer = buffers.get(single ? FILES[1 + (turn++ % 2)] : FILES[0]);
+      const name =
+        kind === "riffle"
+          ? "riffle"
+          : kind === "shuffle"
+            ? "switch"
+            : FILES[1 + (turn++ % 2)];
+      const buffer = buffers.get(name);
       if (!buffer) return;
       // 빠르게 여러 번 누르면 앞 소리를 줄여 겹쳐 쌓이지 않게 한다
       playing?.gain.setTargetAtTime(0, ac.currentTime, 0.03);

@@ -223,6 +223,17 @@ export const copy = {
     posterRemoveHint: "꾹 눌러 위로 밀면 보관함에서 빠져요",
     posterRemoved: (title: string) => `${title} 포스터를 보관함에서 뺐어요`,
     posterEmpty: "아직 남긴 기록이 없어요",
+    // 기록 지우기(12/24 태오): 포스터와 기록은 함께 지워진다
+    erase: "지우기",
+    eraseKeep: "그대로 두기",
+    eraseAsk: "이 기록을 지울까요? 되살릴 수 없어요.",
+    eraseWithPoster: "보관함의 포스터도 함께 빠져요.",
+    eraseShared: "올린 관람평은 남아 있어요.",
+    erasePoster: (n: number) =>
+      n > 1
+        ? `이 영화에 쓴 기록 ${n}장도 함께 지워져요. 되살릴 수 없어요.`
+        : "이 영화에 쓴 기록도 함께 지워져요. 되살릴 수 없어요.",
+    erased: "기록을 지웠어요",
     posterWrite: "기록하러 가기",
     prevShelf: "이전 책장",
     pick: "이 타자기로 쓰기",

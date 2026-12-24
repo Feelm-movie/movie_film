@@ -57,6 +57,10 @@ export type ShelfPoster = {
   day?: string;
   mood?: string;
   note?: string;
+  /** 이 영화에 쓴 기록 장 수. 있으면 포스터를 빼기 전에 한 번 묻는다 */
+  notes?: number;
+  /** 이 영화에 관람평을 올렸다(기록을 지워도 남는다) */
+  shared?: boolean;
   /** 봤다고 알려 준 영화의 번호. 기본으로 꽂아 둔 영화에는 없다 */
   id?: number;
   /** 영화 번호(TMDB). 기본으로 꽂아 둔 영화에도 있다. "기록하러 가기"로 그 영화의 장을 찾거나 만들 때 쓴다 */
@@ -177,6 +181,31 @@ export default function ShelfScene({
     setRemoved(j.posterRemoved(p.title));
     onPosterRemove?.(p);
   };
+  // 쓴 기록이 있는 포스터는 들어 올린 채로 묻고, 그대로 두면 제자리로 내려온다(12/24 태오)
+  const [asking, setAsking] = useState(-1);
+  const asked = asking >= 0 ? shown[asking] : undefined;
+  const [askedText, setAskedText] = useState(""); // 닫히는 동안에도 글자를 붙들고 있는다
+  const keepButton = useRef<HTMLButtonElement>(null);
+  const askRemove = (i: number) => {
+    const p = shown[i];
+    if (!p || asking >= 0) return;
+    if (!p.notes) return removeCard(i);
+    haptic("tap");
+    api.current?.pull(i, 0.4);
+    setAskedText(
+      [j.erasePoster(p.notes), p.shared && j.eraseShared]
+        .filter(Boolean)
+        .join(" "),
+    );
+    setAsking(i);
+  };
+  const keepCard = () => {
+    api.current?.pull(asking, null);
+    setAsking(-1);
+  };
+  useEffect(() => {
+    if (asking >= 0) keepButton.current?.focus({ preventScroll: true });
+  }, [asking]);
   const intro = useRef(start === "intro");
   // 기록에 들어오면 카메라가 책장을 지나 타자기 앞까지 먼저 간다: 고른 적이 없으면 기본 타자기, 있으면 쓰던 타자기.
   // 밖을 누르면 책장으로 물러나 둘러본다. 타자기를 바꾸러 왔을 때(start가 shelf)는 책장에서 시작한다
@@ -1264,6 +1293,7 @@ export default function ShelfScene({
   }, []);
 
   const back = () => {
+    if (asking >= 0) return keepCard();
     if (fan) {
       // 뒤집어 보던 한 장이 있으면 먼저 그것을 내려놓는다
       if (flip >= 0) {
@@ -1477,7 +1507,7 @@ export default function ShelfScene({
                     if (!g.armed) return;
                     ate.current = true;
                     window.setTimeout(() => (ate.current = false), 60);
-                    if (g.y - e.clientY > g.h * 0.35) removeCard(g.i);
+                    if (g.y - e.clientY > g.h * 0.35) askRemove(g.i);
                     else api.current?.pull(g.i, null);
                   }}
                   onPointerCancel={() => {
@@ -1491,11 +1521,11 @@ export default function ShelfScene({
                   onKeyDown={(e) => {
                     if (e.key === "Delete" || e.key === "Backspace") {
                       e.preventDefault();
-                      removeCard(i);
+                      askRemove(i);
                     }
                   }}
                   onClick={() => {
-                    if (ate.current) return;
+                    if (ate.current || asking >= 0) return;
                     const next = on ? -1 : i;
                     setFlip(next);
                     if (next >= 0) setFaced(shown[next]);
@@ -1504,9 +1534,42 @@ export default function ShelfScene({
                 />
               );
             })}
-            {hint && flip < 0 && shown.length > 0 && (
+            {hint && flip < 0 && asking < 0 && shown.length > 0 && (
               <p className="tp-fan-hint">{j.posterRemoveHint}</p>
             )}
+            <div
+              className="tp-erase"
+              data-on={asked ? true : undefined}
+              inert={!asked}
+              onClick={(e) => {
+                if (e.target === e.currentTarget && !ate.current) keepCard();
+              }}
+            >
+              <div role="group" aria-label={askedText}>
+                <p>{askedText}</p>
+                <div>
+                  <button
+                    type="button"
+                    className="tp-erase-yes home-press"
+                    onClick={() => {
+                      const i = asking;
+                      setAsking(-1);
+                      removeCard(i);
+                    }}
+                  >
+                    {j.erase}
+                  </button>
+                  <button
+                    type="button"
+                    className="tp-erase-no home-press"
+                    ref={keepButton}
+                    onClick={keepCard}
+                  >
+                    {j.eraseKeep}
+                  </button>
+                </div>
+              </div>
+            </div>
             <p className="tp-card-text tp-card-gone" role="status">
               {removed}
             </p>
@@ -1546,7 +1609,7 @@ export default function ShelfScene({
           <button
             type="button"
             className="tp-archive home-press"
-            data-on={(fan && flip < 0) || undefined}
+            data-on={(fan && flip < 0 && asking < 0) || undefined}
             data-hint={hint || undefined}
             style={
               {
