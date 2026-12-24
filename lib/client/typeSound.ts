@@ -40,7 +40,7 @@ export function saveTypeSoundOn(on: boolean) {
   }
 }
 
-function context(): AudioContext | null {
+export function soundContext(): AudioContext | null {
   if (typeof window === "undefined") return null;
   if (!ctx) {
     const Ctor =
@@ -75,12 +75,12 @@ function load(set: string, ac: AudioContext) {
 
 /** 타자기를 골랐을 때 미리 받아 둔다(첫 글자 소리가 늦지 않게). 사용자 동작 안에서 부른다. */
 export function prepareTypeSound(set: string) {
-  const ac = context();
+  const ac = soundContext();
   if (ac) void load(set, ac).catch(() => {});
 }
 
 export function playTypeSound(set: string, kind: TypeSoundKind) {
-  const ac = context();
+  const ac = soundContext();
   if (!ac) return;
   void load(set, ac)
     .then((buffers) => {

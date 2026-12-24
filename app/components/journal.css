@@ -408,9 +408,25 @@
 .tp-toshelf[data-on] { opacity: 1; visibility: visible; transform: none; transition: opacity 0.3s ease-out 0.3s, transform 0.3s cubic-bezier(0.23, 1, 0.32, 1) 0.3s, scale 0.16s ease-out, visibility 0s 0.3s; }
 @media (prefers-reduced-motion: reduce) { .tp-toshelf { transform: none; } }
 
+/* 쓰는 화면에서 보관함으로 가는 버튼과, 보관함의 보기 방식 (12/24 태오) */
+.jr-toarchive { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px 0 12px; border-radius: 12px; background: var(--color-surface-2); border: 1px solid var(--color-line); color: var(--color-ink); font-size: 14px; font-weight: 600; white-space: nowrap; cursor: pointer; transition: border-color 0.16s ease; }
+.jr-toarchive + .jr-sound { margin-left: -4px; }
+.jr-views { margin-left: auto; display: flex; padding: 2px; border-radius: 12px; background: var(--color-surface-2); border: 1px solid var(--color-line); }
+.jr-views button { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 9px; color: var(--color-ink-muted); cursor: pointer; transition: background-color 0.16s ease, color 0.16s ease; }
+.jr-views button[aria-pressed="true"] { background: rgb(255 255 255 / 0.12); color: var(--color-ink); }
+.jr-views + .jr-change { margin-left: 0; }
+.jr-toarchive:focus-visible, .jr-views button:focus-visible { outline: 2px solid var(--color-amber); outline-offset: 2px; }
+@media (hover: hover) and (pointer: fine) { .jr-toarchive:hover { border-color: rgb(255 255 255 / 0.18); } }
+@media (max-width: 379px) { .jr-top { gap: 8px; padding-left: 16px; } .jr-toarchive { padding: 0 12px; } .jr-toarchive svg { display: none; } }
+/* 종이가 살짝 물러난 뒤 보관함이 올라온다. 돌아올 때는 글자를 다시 찍지 않는다 */
+.jr-rail-leaving { animation: jr-rail-out 0.12s ease-out both; pointer-events: none; }
+@keyframes jr-rail-out { to { opacity: 0; scale: 0.97; } }
+.jr-rail[data-back] { animation: ja-in 0.3s cubic-bezier(0.23, 1, 0.32, 1); }
+.jr-on[data-still] .jr-type { animation: none; clip-path: none; }
+
 /* 보관함 목록: 달마다 쌓인 종이. 누르면 그 자리에서 펼쳐진다. 접힘은 펼침보다 짧다 */
-.ja-text, .ja-day, .ja-month-name { transition: opacity 0.16s ease-out; }
-.ja-head:active .ja-text, .ja-head:active .ja-day, .ja-month:active .ja-month-name { opacity: 0.55; }
+.ja-month-name { transition: opacity 0.16s ease-out; }
+.ja-month:active .ja-month-name { opacity: 0.55; }
 .ja { flex: 1; min-height: 0; width: 100%; max-width: 560px; margin: 0 auto; overflow-y: auto; overscroll-behavior: contain; padding: 8px 24px 40px; outline: none; color: var(--ink); font-family: var(--font-serif);
   background: var(--sheet-bg);
   animation: ja-in 0.3s cubic-bezier(0.23, 1, 0.32, 1) both; }
@@ -426,27 +442,60 @@
 .ja-count { padding-top: 3px; font-family: var(--font-sans, inherit); font-size: 12px; color: var(--ink-soft); }
 .ja-month svg { margin-left: auto; transition: transform 0.2s cubic-bezier(0.23, 1, 0.32, 1); }
 .ja-month[aria-expanded="true"] svg { transform: rotate(180deg); }
-.ja-entry { border-bottom: 1px solid var(--rule); animation: ja-in 0.36s cubic-bezier(0.23, 1, 0.32, 1) calc(var(--n) * 35ms) backwards; }
-.ja-head { display: grid; grid-template-columns: 58px minmax(0, 1fr) auto; align-items: start; width: 100%; padding: 16px 0; text-align: left; cursor: pointer; transition: grid-template-columns 0.15s cubic-bezier(0.23, 1, 0.32, 1); }
-.ja-entry[data-open] .ja-head { grid-template-columns: 0px minmax(0, 1fr) auto; transition-duration: 0.28s; }
-.ja-thumb { display: block; height: 66px; overflow: hidden; transition: height 0.15s cubic-bezier(0.23, 1, 0.32, 1), opacity 0.1s ease-out; }
-.ja-entry[data-open] .ja-thumb { height: 0; opacity: 0; transition-duration: 0.28s, 0.12s; }
-.ja-thumb img, .ja-blank { display: block; width: 44px; height: 66px; max-width: none; object-fit: cover; border-radius: 2px; background: var(--paper-edge); }
-.ja-blank { border: 1.5px dashed var(--field-line); background: none; }
+.ja-month-box { margin-inline: -12px; } /* 포스터 그림자가 묶음의 가장자리에서 잘리지 않게 */
+.ja-entries { padding: 4px 12px 0; }
+.ja[data-moving] .ja-month-box { overflow: visible; }
+.ja-head { width: 100%; text-align: left; cursor: pointer; animation: ja-in 0.36s cubic-bezier(0.23, 1, 0.32, 1) calc(var(--n) * 35ms) backwards; }
+/* 포스터: 누르는 동안 살짝 눌리고, 마우스를 올리면 살짝 뜬다. 자리를 옮기는 움직임은 transform을 쓰므로 여기서는 scale과 translate만 쓴다 */
+.ja-thumb { display: block; width: 100%; aspect-ratio: 2 / 3; overflow: hidden; border-radius: 3px; background: var(--paper-edge); box-shadow: 0 1px 2px rgb(40 28 14 / 0.35), 0 6px 12px -4px rgb(40 28 14 / 0.4); transition: scale 0.2s cubic-bezier(0.23, 1, 0.32, 1), translate 0.2s cubic-bezier(0.23, 1, 0.32, 1), opacity 0.15s ease-out; }
+.ja-head:active .ja-thumb { scale: 0.96; transition-duration: 0.1s; }
+@media (hover: hover) and (pointer: fine) { .ja-head:hover .ja-thumb { translate: 0 -3px; } }
+.ja-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.ja-slip { display: block; height: 100%; padding: 12px 10px; overflow: hidden; background: rgb(255 250 238 / 0.5); font-size: 12.5px; line-height: 1.6; color: var(--ink); white-space: pre-line; word-break: keep-all; overflow-wrap: anywhere; }
 .ja-text { display: block; min-width: 0; }
 .ja-title { display: block; font-size: 16px; line-height: 1.4; word-break: keep-all; overflow-wrap: anywhere; }
-.ja-preview { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin-top: 4px; font-size: 13px; line-height: 1.55; color: var(--ink-soft); word-break: keep-all; overflow-wrap: anywhere; }
-.ja-day { padding: 3px 0 0 12px; font-size: 12px; color: var(--ink-soft); white-space: nowrap; }
-.ja-body { padding: 8px 0 20px; }
-.ja-top { display: flex; align-items: flex-end; gap: 16px; margin-bottom: 20px; padding: 8px 0 0 6px; }
+.ja-preview { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; margin-top: 6px; max-width: 38em; font-size: 14px; line-height: 1.65; color: var(--ink-soft); word-break: keep-all; overflow-wrap: anywhere; }
+.ja-day { font-size: 12px; color: var(--ink-soft); white-space: nowrap; }
+.ja-top { margin-bottom: 20px; }
+.ja-body .jr-note { max-width: 40em; }
+
+/* 그리드: 포스터와 펼치는 칸이 한 격자에 놓인다. 칸은 한 줄을 다 쓰고, 뒤의 포스터가 앞줄의 빈자리를 채워(dense) 누른 줄 바로 아래에 펼쳐진다 */
+.ja[data-view="grid"] .ja-entries { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-flow: row dense; column-gap: 12px; }
+.ja[data-view="grid"] .ja-entry { display: contents; }
+.ja[data-view="grid"] { overflow-anchor: none; } /* 누른 포스터의 자리는 holdPoster가 지킨다 */
+.ja[data-view="grid"] .ja-head { display: block; align-self: start; padding-bottom: 18px; }
+.ja[data-view="grid"] .ja-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin-top: 8px; font-size: 13px; line-height: 1.35; }
+.ja[data-view="grid"] .ja-text .ja-fold { display: none; }
+.ja[data-view="grid"] .ja-day { display: block; margin-top: 2px; }
+.ja[data-view="grid"] .ja-panel { grid-column: 1 / -1; }
+.ja[data-view="grid"] .ja-body { position: relative; margin: 8px 0 24px; padding: 18px 0 8px; border: solid var(--rule); border-width: 1px 0; }
+.ja-arrow { display: none; }
+.ja[data-view="grid"] .ja-arrow { display: block; position: absolute; top: -6px; left: calc(var(--x, 0px) - 5px); width: 10px; height: 10px; rotate: 45deg; background: var(--paper); border: solid var(--rule); border-width: 1px 0 0 1px; }
+/* 펼친 장 말고는 포스터만 옅어진다. 제목과 날짜는 계속 읽을 수 있게 둔다 */
+.ja[data-picked] .ja-thumb { opacity: 0.45; }
+.ja[data-picked] .ja-entry[data-open] .ja-thumb { opacity: 1; transition-duration: 0.2s, 0.2s, 0.28s; }
+/* 같은 줄의 다른 포스터로 옮길 때는 칸을 접었다 펴지 않고 글만 바꾼다 */
+.ja[data-swap] .ja-panel, .ja[data-swap] .ja-panel > * { transition: none; }
+.ja-panel { overflow: hidden; }
+
+/* 목록: 왼쪽에 포스터, 오른쪽에 글 네 줄. 펼치면 포스터가 작아지고 글 전체가 아래로 내려온다 */
+.ja[data-view="list"] .ja-entry { display: block; border-bottom: 1px solid var(--rule); }
+.ja[data-view="list"] .ja-head { display: grid; grid-template-columns: 92px minmax(0, 1fr) auto; align-items: start; padding: 16px 0; transition: grid-template-columns 0.15s cubic-bezier(0.23, 1, 0.32, 1); }
+.ja[data-view="list"] .ja-entry[data-open] .ja-head { grid-template-columns: 52px minmax(0, 1fr) auto; transition-duration: 0.28s; }
+.ja[data-view="list"] .ja-text { padding-left: 16px; }
+.ja[data-view="list"] .ja-day { padding: 4px 0 0 12px; }
+.ja[data-view="list"] .ja-slip { padding: 9px 8px; font-size: 11px; }
+.ja[data-view="list"] .ja-body { padding: 4px 0 20px; }
 .ja-links { display: flex; flex-wrap: wrap; align-items: center; gap: 0 18px; margin: 10px 0 0 -2px; }
 .ja-links .jr-link { min-height: 44px; }
 .ja-month:focus-visible, .ja-head:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: -2px; }
 @media (prefers-reduced-motion: reduce) {
   .ja { animation: tp-fade 0.2s ease both; }
   .ja-leaving { animation: none; opacity: 0; }
-  .ja-entry { animation: none; }
-  .ja-fold > *, .ja-fold, .ja-fold[data-open], .ja-head, .ja-thumb, .ja-month svg { transition: none; }
+  .ja .ja-head { animation: none; transition: none; }
+  .ja-fold > *, .ja-fold, .ja-fold[data-open], .ja-month svg { transition: none; }
+  .ja .ja-thumb { scale: none; translate: none; transition: opacity 0.15s ease-out; }
+  .jr-rail-leaving, .jr-rail[data-back] { animation: none; }
 }
 .ja-foot { padding: 32px 0 8px; text-align: center; }
 .ja-foot .jr-link { min-height: 44px; }
@@ -457,6 +506,12 @@
 @media (min-width: 900px) {
   .jr { --sheet: clamp(480px, 38vw, 640px); }
   .jr-top, .ja { max-width: var(--sheet); }
+  /* 보관함은 글을 쓰는 종이가 아니라 포스터를 늘어놓는 자리라 더 넓게 쓴다(12/24 태오) */
+  .jr-top[data-wide], .ja { max-width: min(920px, 100vw - 48px); }
+  .ja[data-view="grid"] .ja-entries { grid-template-columns: repeat(6, minmax(0, 1fr)); column-gap: 18px; }
+  .ja[data-view="grid"] .ja-head { padding-bottom: 24px; }
+  .ja[data-view="grid"] .ja-title { font-size: 14px; }
+  .ja-slip { font-size: 13px; }
   .tp-toshelf { left: calc(50% - var(--sheet) / 2 + 12px); }
   .jr-rail { padding-inline: calc(50vw - var(--sheet) / 2 - 20px); }
   .jr-slot { width: calc(var(--sheet) + 40px); padding: 0 20px; }

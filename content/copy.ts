@@ -200,6 +200,13 @@ export const copy = {
     archiveNote:
       "기록은 이 기기에만 있어요.\n휴대폰이나 브라우저를 초기화하면 사라져요.",
     toShelf: "책장 보기",
+    // 쓰는 종이에서 보관함으로 바로 오갈 때(12/24 태오)
+    toPaper: "쓰던 종이로 돌아가기",
+    archiveViews: "보관함 보는 방식",
+    archiveGrid: "포스터로 보기",
+    archiveList: "목록으로 보기",
+    // 영화 없이 쓴 날의 포스터 아래 이름
+    archiveOwn: "그날의 글",
     seen: "봤어요",
     // 관람평: 기록과 따로, 영화에 대한 한 줄만 적어 그 영화의 한줄평으로 올린다(12/21 태오). 기록은 가져오지 않는다
     share: "관람평 따로 적어 보기",
@@ -225,8 +232,8 @@ export const copy = {
     lockedAsked: "곧 열 수 있게 준비하고 있어요",
     tryIt: (name: string) => `${name} 돌려 보고 눌러 보기`,
     change: "타자기 바꾸기",
-    soundOn: "타자 소리 켜기",
-    soundOff: "타자 소리 끄기",
+    soundOn: "소리 켜기",
+    soundOff: "소리 끄기",
     emptySlot: "곧 들어올 자리",
     // 타자기 이름(임시, 12/21): 태오가 정하면 바꾼다
     typewriters: {

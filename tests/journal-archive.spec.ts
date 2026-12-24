@@ -1,3 +1,4 @@
+import { statSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import { copy, mockApi } from "./helpers";
 
@@ -107,8 +108,12 @@ test.describe("보관함", () => {
     await expect(jr.locator(".tp-card-text:not(.tp-card-gone)")).toContainText(
       "계단 장면이 오래 남았다",
     );
-    await expect(jr.getByRole("button", { name: j.posterWrite })).toHaveCount(0);
-    await expect(jr.getByRole("button", { name: j.archiveOpen })).toHaveCount(0);
+    await expect(jr.getByRole("button", { name: j.posterWrite })).toHaveCount(
+      0,
+    );
+    await expect(jr.getByRole("button", { name: j.archiveOpen })).toHaveCount(
+      0,
+    );
     const card = jr.getByRole("button", { name: j.archiveCard });
     await expect
       .poll(async () => {
@@ -172,6 +177,172 @@ test.describe("보관함", () => {
     await expect(jr.locator(".ja")).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(jr.getByText(j.shelfTitle)).toBeVisible({ timeout: 30_000 });
+  });
+
+  const MANY = [
+    ...SHEETS.slice(0, 2),
+    sheet("2026-12-10", { ...parasite, id: 2, title: "소울" }, "불꽃", 4),
+    sheet("2026-12-08", { ...parasite, id: 3, title: "벌새" }, "편지", 5),
+    sheet("2026-12-05", { ...parasite, id: 4, title: "코코" }, "노래", 6),
+  ];
+  const openPaper = async (page: Page, sheets: object[] = MANY) => {
+    await mockApi(page);
+    await page.addInitScript((journal) => {
+      if (localStorage.getItem("feelm:journal")) return;
+      localStorage.setItem("feelm:typewriter", "type04_curved");
+      localStorage.setItem("feelm:journal", journal);
+    }, JSON.stringify(sheets));
+    await page.goto("/");
+    await page.getByRole("button", { name: j.tabJournal, exact: true }).click();
+    const jr = page.getByRole("dialog", { name: j.title });
+    await jr.getByRole("button", { name: j.pick }).click({ timeout: 30_000 });
+    return jr;
+  };
+
+  test("쓰던 종이에서 보관함에 다녀와도 적던 글이 그대로 있다", async ({
+    page,
+  }) => {
+    const jr = await openPaper(page);
+    const field = jr.getByRole("textbox", { name: j.after });
+    await field.fill("반쯤 쓴 글");
+    await jr.getByRole("button", { name: j.posters, exact: true }).click();
+    await expect(jr.locator(".ja-head")).toHaveCount(5);
+    await jr.getByRole("button", { name: j.toPaper }).click();
+    await expect(field).toHaveValue("반쯤 쓴 글");
+
+    // 보관함에서 다른 장을 고치러 가도 적던 글은 남는다
+    await jr.getByRole("button", { name: j.posters, exact: true }).click();
+    await jr.locator(".ja-head").first().click();
+    await jr.getByRole("button", { name: j.edit }).click();
+    await expect(field).toHaveValue("계단 장면이 오래 남았다");
+    await jr.getByRole("button", { name: j.cancel }).click();
+    await jr
+      .locator(".jr-slot")
+      .last()
+      .evaluate((e) => e.scrollIntoView({ inline: "center" }));
+    await jr
+      .locator(".jr-slot")
+      .last()
+      .getByRole("button", { name: j.write, exact: true })
+      .click();
+    await expect(field).toHaveValue("반쯤 쓴 글");
+  });
+
+  test("그리드에서 누른 포스터의 줄 아래로 한 장만 펼쳐지고, 고른 보기를 기억한다", async ({
+    page,
+  }) => {
+    const jr = await openPaper(page);
+    await jr.getByRole("button", { name: j.posters, exact: true }).click();
+    const heads = jr.locator(".ja-head");
+    const body = jr.locator(".ja-entry[data-open] .ja-body");
+    // 움직임이 모두 끝나고 스크롤도 멈출 때까지
+    const settle = () =>
+      jr.locator(".ja").evaluate(async (ja) => {
+        const next = () => new Promise((r) => setTimeout(r, 400));
+        await next();
+        while (
+          ja
+            .getAnimations({ subtree: true })
+            .some((x) => x.playState === "running")
+        )
+          await next();
+      });
+    const box = async (l: ReturnType<typeof heads.nth>) =>
+      (await l.boundingBox())!;
+    await settle();
+
+    await heads.nth(0).click();
+    await settle();
+    // 같은 줄의 포스터는 위에, 펼친 글은 그 줄 바로 아래에, 화살표는 누른 포스터의 가운데에 있다
+    for (const i of [0, 1, 2]) {
+      const h = await box(heads.nth(i));
+      expect((await box(body)).y).toBeGreaterThanOrEqual(h.y + h.height - 1);
+    }
+    const arrowOff = async (i: number) => {
+      const a = await box(jr.locator(".ja-entry[data-open] .ja-arrow"));
+      const h = await box(heads.nth(i));
+      return Math.abs(a.x + a.width / 2 - h.x - h.width / 2);
+    };
+    expect(await arrowOff(0)).toBeLessThan(1.5);
+
+    // 같은 줄의 다른 포스터: 한 장만 열려 있고, 누른 포스터는 움직이지 않는다
+    const y = (await box(heads.nth(1))).y;
+    await heads.nth(1).click();
+    await settle();
+    await expect(body).toHaveCount(1);
+    await expect(body).toContainText("불꽃");
+    expect(Math.abs((await box(heads.nth(1))).y - y)).toBeLessThan(2);
+    expect(await arrowOff(1)).toBeLessThan(1.5);
+
+    // 목록으로 바꾸면 한 줄에 하나씩, 옆으로 넘치지 않는다. 다시 들어와도 목록이다
+    await jr.getByRole("button", { name: j.archiveList }).click();
+    await settle();
+    expect((await box(heads.nth(1))).y).toBeGreaterThan(
+      (await box(heads.nth(0))).y + 40,
+    );
+    expect(
+      await jr.locator(".ja").evaluate((e) => e.scrollWidth - e.clientWidth),
+    ).toBe(0);
+    await jr.getByRole("button", { name: j.toPaper }).click();
+    await jr.getByRole("button", { name: j.posters, exact: true }).click();
+    await expect(jr.locator(".ja")).toHaveAttribute("data-view", "list");
+  });
+
+  test("보관함을 열면 종이 소리가 나고, 소리를 끄면 나지 않는다", async ({
+    page,
+  }) => {
+    await page.addInitScript(() => {
+      const w = window as unknown as { played: number[]; ready: number[] };
+      w.played = [];
+      w.ready = [];
+      const decode = BaseAudioContext.prototype.decodeAudioData;
+      BaseAudioContext.prototype.decodeAudioData = async function (data) {
+        const size = data.byteLength;
+        const buffer = await decode.call(this, data);
+        w.ready.push(size);
+        return buffer;
+      };
+      const start = AudioBufferSourceNode.prototype.start;
+      AudioBufferSourceNode.prototype.start = function (...a) {
+        w.played.push(this.buffer?.duration ?? 0);
+        return start.apply(this, a);
+      };
+    });
+    const played = () =>
+      page.evaluate(
+        () => (window as unknown as { played: number[] }).played.length,
+      );
+    const jr = await openPaper(page);
+    // 종이 소리 세 개가 모두 준비될 때까지 기다린다(준비 전에 누르면 뒤늦은 소리를 일부러 내지 않는다)
+    const sizes = ["riffle", "page_1", "page_2"].map(
+      (n) => statSync(`public/sounds/paper/${n}.wav`).size,
+    );
+    await expect
+      .poll(
+        () =>
+          page.evaluate(
+            (all) =>
+              all.every((s) =>
+                (window as unknown as { ready: number[] }).ready.includes(s),
+              ),
+            sizes,
+          ),
+        { timeout: 20_000 },
+      )
+      .toBe(true);
+    const before = await played();
+    await jr.getByRole("button", { name: j.posters, exact: true }).click();
+    await expect.poll(played).toBe(before + 1);
+    await jr.locator(".ja-head").first().click();
+    await expect.poll(played).toBe(before + 2);
+    await jr.getByRole("button", { name: j.toPaper }).click();
+    await expect.poll(played).toBe(before + 3);
+
+    await jr.getByRole("button", { name: j.soundOff }).click();
+    await jr.getByRole("button", { name: j.posters, exact: true }).click();
+    await jr.locator(".ja-head").first().click();
+    await expect(jr.locator(".ja-entry[data-open]")).toHaveCount(1);
+    expect(await played()).toBe(before + 3);
   });
 
   test("남긴 글이 없으면 보관함 보기 버튼이 없다", async ({ page }) => {

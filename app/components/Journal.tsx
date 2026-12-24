@@ -1,8 +1,21 @@
 "use client";
 
-import { useEffect, useRef, useState, type CSSProperties } from "react";
-import { createPortal } from "react-dom";
-import { ChevronLeft, ChevronRight, Volume2, VolumeX } from "lucide-react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+} from "react";
+import { createPortal, flushSync } from "react-dom";
+import {
+  ChevronLeft,
+  ChevronRight,
+  LayoutGrid,
+  List,
+  Volume2,
+  VolumeX,
+} from "lucide-react";
 import { copy } from "@/content/copy";
 import { track } from "@/lib/client/analytics";
 import { exportTextFile } from "@/lib/client/exportFile";
@@ -56,6 +69,13 @@ import {
   saveTypeSoundOn,
   typeSoundFor,
 } from "@/lib/client/typeSound";
+import { playPaperSound, preparePaperSound } from "@/lib/client/paperSound";
+import {
+  loadArchiveView,
+  movePosters,
+  saveArchiveView,
+  type ArchiveView,
+} from "@/lib/client/archiveView";
 import JournalArchive from "./JournalArchive";
 import TypeSheet from "./TypeSheet";
 import ShelfScene, { type ShelfPoster } from "./ShelfScene";
@@ -256,25 +276,66 @@ export default function Journal({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 단계가 바뀔 때만 자리를 잡는다
   }, [stage]);
 
+  // 종이 소리는 보관함으로 갈 수 있는 화면에 들어왔을 때 미리 받는다
+  useEffect(() => {
+    if (soundOn && stage !== "intro") preparePaperSound();
+  }, [soundOn, stage]);
+
   // 보관함: 글을 남긴 장만 모아 본다. 책장의 서랍이나 뒤집은 포스터에서 들어온다
   const written = saved.filter((p) => p.note);
   const [archiveAt, setArchiveAt] = useState<string | null>(null);
   const [archiveLeaving, setArchiveLeaving] = useState(false);
+  const [archiveView, setArchiveView] = useState<ArchiveView>(loadArchiveView);
+  // 쓰던 종이에서 넘어왔으면 그 장의 id. 뒤로 가면 책장이 아니라 그 종이로 돌아간다(12/24 태오)
+  const [paperFrom, setPaperFrom] = useState<string | null>(null);
+  const [paperLeaving, setPaperLeaving] = useState(false);
+  const [still, setStill] = useState<string | null>(null); // 돌아온 종이는 글자를 다시 찍지 않는다
   const openArchive = written.length
     ? (id?: string) => {
         setWriting(null);
+        setPaperFrom(null);
         setArchiveAt(id ?? null);
+        playPaperSound("riffle");
         setStage("archive");
       }
     : undefined;
-  const archiveToShelf = () => {
+  // 적던 글(writing, draft)은 그대로 두고 보관함만 다녀온다
+  const paperToArchive = () => {
+    if (paperLeaving) return;
+    haptic("tap");
+    playPaperSound("riffle");
+    setPaperLeaving(true);
+    window.setTimeout(() => {
+      setPaperLeaving(false);
+      setPaperFrom(pages[active]?.id ?? lastPage.id);
+      setArchiveAt(null);
+      setStage("archive");
+    }, 120);
+  };
+  const leaveArchive = () => {
     if (archiveLeaving) return;
     haptic("tap");
+    playPaperSound("close");
     setArchiveLeaving(true);
     window.setTimeout(() => {
       setArchiveLeaving(false);
-      setStage("shelf");
+      if (paperFrom) {
+        jump.current = paperFrom;
+        setStill(paperFrom);
+      }
+      setStage(paperFrom ? "write" : "shelf");
+      setPaperFrom(null);
     }, 160);
+  };
+  const showArchiveAs = (view: ArchiveView) => {
+    if (view === archiveView) return;
+    haptic("tap");
+    playPaperSound("shuffle");
+    saveArchiveView(view);
+    // 포스터가 사라졌다 나타나지 않고 새 자리로 옮겨 간다
+    movePosters(document.querySelector<HTMLElement>(".ja"), () =>
+      flushSync(() => setArchiveView(view)),
+    );
   };
   // 보관함에서 원래 종이로 간다. 누른 그 순간에 바로 바꿔야 폰 키보드가 올라온다
   const toPaper = (p: JournalPage) => {
@@ -291,12 +352,14 @@ export default function Journal({
     setClosing(true);
     window.setTimeout(onClose, LEAVE);
   };
-  useEffect(() => {
+  // 화면이 바뀌는 그 순간부터 새 화면의 뒤로 가기여야 한다(useEffect로 늦게 바꾸면 보관함이 뜨자마자 누른 뒤로 가기가 기록을 닫아 버린다)
+  useLayoutEffect(() => {
     const onKey = (e: KeyboardEvent) =>
       e.key === "Escape" &&
+      !paperLeaving &&
       // 종이에 적던 글이 있을 때만 막는다. 책장에서는 쓸 장이 정해져 있어도(writing) 물러날 수 있어야 한다
       !(stage === "write" && writing && draft.trim()) &&
-      (stage === "archive" ? archiveToShelf() : close());
+      (stage === "archive" ? leaveArchive() : close());
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   });
@@ -374,14 +437,20 @@ export default function Journal({
     return () => cancelAnimationFrame(id);
   }, [draft, writing]);
 
+  // 다 찍지 않은 글: 보관함에서 다른 장을 고치러 가도 적던 글을 잃지 않게 장마다 들고 있는다
+  const drafts = useRef<Record<string, string>>({});
   const startWrite = (p: JournalPage) => {
+    if (writing && writing !== p.id && draft.trim())
+      drafts.current[writing] = draft;
+    const kept = writing === p.id ? draft : drafts.current[p.id];
     setWriting(p.id);
-    setDraft(p.note);
+    setDraft(kept || p.note);
   };
   const stamp = (p: JournalPage) => {
     if (soundOn) playTypeSound(soundSet, "return");
     haptic("success");
     setPages(writeNote(p.id, draft));
+    delete drafts.current[p.id];
     keepJournal();
     // 영화가 찍힌 장에 기록을 남겼으면 그 영화는 본 영화다: 포스터가 서랍에 꽂히고 뒷면에 이 기록이 보인다(12/22 태오)
     if (p.movie && draft.trim()) setDrawer(addToDrawer(p.movie));
@@ -447,7 +516,7 @@ export default function Journal({
         } as CSSProperties
       }
     >
-      <header className="jr-top">
+      <header className="jr-top" data-wide={stage === "archive" || undefined}>
         <h2 className="jr-title">
           {stage === "archive" ? j.posters : j.title}
         </h2>
@@ -456,6 +525,36 @@ export default function Journal({
         )}
         {stage === "write" && pages.length > 1 && (
           <span className="jr-count">{j.page(active + 1, pages.length)}</span>
+        )}
+        {stage === "write" && openArchive && (
+          <button
+            type="button"
+            className="jr-toarchive home-press"
+            onClick={paperToArchive}
+          >
+            <LayoutGrid size={18} aria-hidden />
+            {j.posters}
+          </button>
+        )}
+        {stage === "archive" && (
+          <div className="jr-views" role="group" aria-label={j.archiveViews}>
+            {(
+              [
+                ["grid", j.archiveGrid, LayoutGrid],
+                ["list", j.archiveList, List],
+              ] as const
+            ).map(([view, label, Icon]) => (
+              <button
+                key={view}
+                type="button"
+                aria-label={label}
+                aria-pressed={archiveView === view}
+                onClick={() => showArchiveAs(view)}
+              >
+                <Icon size={18} aria-hidden />
+              </button>
+            ))}
+          </div>
         )}
         {stage === "write" && (
           <button
@@ -481,9 +580,11 @@ export default function Journal({
           <button
             type="button"
             className="jr-change home-press"
-            aria-label={stage === "archive" ? j.toShelf : j.change}
+            aria-label={
+              stage !== "archive" ? j.change : paperFrom ? j.toPaper : j.toShelf
+            }
             onClick={() => {
-              if (stage === "archive") return archiveToShelf();
+              if (stage === "archive") return leaveArchive();
               setWriting(null);
               setStage("shelf");
             }}
@@ -505,6 +606,7 @@ export default function Journal({
         <JournalArchive
           pages={written}
           start={archiveAt}
+          view={archiveView}
           shared={shared}
           leaving={archiveLeaving}
           backup={backup}
@@ -604,7 +706,8 @@ export default function Journal({
       ) : (
         <>
           <div
-            className="jr-rail no-scrollbar"
+            className={`jr-rail no-scrollbar ${paperLeaving ? "jr-rail-leaving" : ""}`}
+            data-back={still !== null || undefined}
             ref={rail}
             onScroll={onScroll}
             onWheel={onWheel}
@@ -618,6 +721,7 @@ export default function Journal({
                 >
                   <article
                     className={`jr-paper ${i === active ? "jr-on" : ""}`}
+                    data-still={still === p.id || undefined}
                     // 종이의 빈 곳을 누르면 바로 쓰기 시작한다(12/22 태오). 누른 그 순간에 입력 칸이 생기고 초점이 가야 폰 키보드가 올라온다
                     onClick={(e) => {
                       if (i !== active) return;
@@ -784,7 +888,10 @@ export default function Journal({
                             <button
                               type="button"
                               className="jr-btn jr-btn-ghost home-press"
-                              onClick={() => setWriting(null)}
+                              onClick={() => {
+                                delete drafts.current[p.id];
+                                setWriting(null);
+                              }}
                             >
                               {j.cancel}
                             </button>
