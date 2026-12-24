@@ -217,6 +217,7 @@ export default function HomeShell() {
   const [phase, setPhase] = useState<Phase>("input");
   const [draft, setDraft] = useState("");
   const [journal, setJournal] = useState(false); // 기록 종이 (12/21)
+  const journalDepth = useRef(0); // 기록을 열 때의 방문 기록 자리
   const [said, setSaid] = useState(""); // 방금 보낸 문장 (읽는 중 화면에 다시 보여 준다)
   const [inputFocused, setInputFocused] = useState(false); // 입력창에 들어가 있는 동안에는 예시 문장을 멈춘다
   const [slow, setSlow] = useState(false);
@@ -731,12 +732,13 @@ export default function HomeShell() {
   };
 
   // 처음 화면으로. 진행 중인 응답이 있더라도 더는 화면을 바꾸지 못하게 한다
-  const reset = () => {
+  // covered: 기록이 덮고 있을 때. 흐려지는 동안 지난 단계가 비치지 않게 바로 바꾼다
+  const reset = (covered = false) => {
     if (phase === "welcome") return; // 질문 화면이 곧 처음 화면이다. 로고를 눌러 질문을 건너뛰지 않게 한다
     seq.current++;
     inFlight.current = false; // 기다리던 응답은 버리므로, 바로 다시 보낼 수 있게 푼다
     shown.current = [];
-    swap(() => {
+    const show = () => {
       setPhase("input");
       setSaid("");
       setError(null);
@@ -746,7 +748,11 @@ export default function HomeShell() {
       setMoodPick(null);
       setResult(null);
       setSwapId(null);
-    });
+    };
+    if (covered) {
+      show();
+      scroller.current?.scrollTo(0, 0);
+    } else swap(show);
     // 방문 기록도 입력 화면 자리까지 되감는다. 그래야 여기서 뒤로 가기를 누르면 지나온 단계가 아니라 사이트 밖으로 나간다
     const depth = historyDepth();
     if (depth > 0) {
@@ -773,6 +779,15 @@ export default function HomeShell() {
       if (skipPop.current) {
         skipPop.current = false;
         if (historyDepth() === 0) return; // 코드가 되감아 입력 화면 자리에 온 것. 화면은 이미 맞춰져 있다
+      }
+      // 기록을 보는 중의 뒤로 가기는 기록에서 한 걸음 물러나는 것이다. 덮여서 안 보이는 아래 화면을 움직이지 않는다.
+      // 옮겨진 방문 기록은 기록을 열던 자리로 돌려놓는다(돌려놓을 때 한 번 더 불리는데, 그때는 자리가 같아 그냥 지나간다)
+      if (journal) {
+        const back = journalDepth.current - historyDepth();
+        if (back === 0) return;
+        window.history.go(back);
+        window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+        return;
       }
       // 기다리던 응답이 있어도 더는 화면을 바꾸지 못하게 하고, 바로 다시 보낼 수 있게 푼다
       seq.current++;
@@ -814,7 +829,7 @@ export default function HomeShell() {
     };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
-  }, [read, result, swap, phase, asking]);
+  }, [read, result, swap, phase, asking, journal]);
 
   // 오류 화면의 "다시 시도": 실패한 단계를 그대로 다시 한다
   const resend = () => {
@@ -1097,7 +1112,7 @@ export default function HomeShell() {
             폰 배치(1024px 미만)에서는 쓰는 동안 로고를 두지 않는다. 로고는 온보딩에서만 보인다(12/21 태오 결정). 폰에서 처음으로 가는 길은 뒤로 가기와 결과 화면의 버튼이다 */}
         <button
           type="button"
-          onClick={reset}
+          onClick={() => reset()}
           aria-label={copy.logoLabel}
           className={`home-press pointer-events-auto hidden size-11 lg:grid cursor-pointer place-items-center rounded-xl`}
         >
@@ -1119,8 +1134,15 @@ export default function HomeShell() {
         show={tabs}
         tab={journal ? "journal" : "home"}
         onChange={(t) => {
-          if (t === "journal") return setJournal(true);
-          if (journal) return setJournal(false);
+          if (t === "journal") {
+            journalDepth.current = historyDepth();
+            return setJournal(true);
+          }
+          if (journal) {
+            // 기록에서 홈을 누르면 언제나 처음 화면이다(12/24 태오). 처음 화면에 쓰던 글은 그대로 둔다
+            if (phase !== "input") reset(true);
+            return setJournal(false);
+          }
           if (phase === "result") reset();
         }}
       />
@@ -1276,14 +1298,14 @@ export default function HomeShell() {
               today={cleanToday(storedToday)}
               onToday={goToday}
               onRetry={resend}
-              onReset={reset}
+              onReset={() => reset()}
             />
           )}
 
           {/* 다른 영화 추천을 거듭 눌러 보여 줄 영화가 없을 때 (11/27 태오 시안): 오류 안내와 같은 자리, 같은 모양.
               오류가 아니라서 role은 status이고, "다시 시도"는 없다. 본 영화를 다시 꺼내지 않는다 */}
           {phase === "noMore" && result && (
-            <NoMoreNotice onReset={reset} onBack={backToResult} />
+            <NoMoreNotice onReset={() => reset()} onBack={backToResult} />
           )}
 
           {phase === "picking" && result && (

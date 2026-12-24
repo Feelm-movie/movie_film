@@ -52,15 +52,16 @@ jobs:
       fail-fast: false
       matrix:
         # 3D 타자기를 그리는 기록 테스트는 따로 한 개씩 돌린다. 여기 컴퓨터에는 그래픽 카드가 없어서, 둘이 같이 돌면 서로 느려져 시간 초과가 난다.
+        # 이름이 journal로 시작하는 테스트 파일은 모두 3D 묶음에 든다(journal-archive처럼 새로 만든 것도).
         # 나머지는 "기록이 아닌 것 전부"로 골라, 새 테스트 파일을 만들어도 빠지지 않는다
         include:
           - name: 화면
             id: screen
-            pick: --grep-invert "journal\.spec"
+            pick: --grep-invert "journal.*\.spec"
             workers: 4
           - name: 기록 3D
             id: journal
-            pick: --grep "journal\.spec"
+            pick: --grep "journal.*\.spec"
             workers: 1
     env:
       PW_CHANNEL: chrome # 이 컴퓨터에 이미 깔린 크롬을 쓴다. 브라우저를 새로 받는 데 14분이 걸린 적이 있다

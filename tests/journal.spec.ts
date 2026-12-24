@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { SENTENCE, copy, goToResult, mockApi } from "./helpers";
+import { SENTENCE, copy, goToResult, input, mockApi, retryCard, skipButton } from "./helpers";
 import { FIRST_TYPEWRITER } from "@/lib/client/typewriter";
 
 // 기록 (12/21 태오, Platen 참고): 추천 결과가 뜨면 오늘 날짜 종이에 기분 한 줄과 영화가 찍히고,
@@ -317,6 +317,42 @@ test.describe("기록", () => {
     await paper.getByRole("button", { name: j.save }).click();
     await expect(paper.getByText("웃다가 마지막에 멍해졌다")).toBeVisible();
     expect((await pages(page))[0].note).toBe("웃다가 마지막에 멍해졌다");
+  });
+
+  test("결과에서 기록에 들어갔다가 뒤로 가면 결과가 그대로 있고, 홈을 누르면 처음 화면이 나온다", async ({
+    page,
+  }) => {
+    await mockApi(page);
+    await withTypewriter(page);
+    await goToResult(page);
+    const depth = () =>
+      page.evaluate(() => Number(window.history.state?.feelm ?? 0));
+    const jr = page.locator(".jr");
+    const tab = (name: string) =>
+      page.getByRole("button", { name, exact: true });
+    const before = await depth();
+
+    // 뒤로 가기는 기록에서 한 걸음 물러날 뿐, 덮여 있던 결과를 방향 고르기로 돌리지 않는다
+    await tab(j.tabJournal).click();
+    await expect(jr).toBeVisible();
+    // 타자기 앞이면 책장으로, 책장이면 결과로 나온다
+    await expect(async () => {
+      if (await jr.count()) await page.goBack();
+      await expect(jr).toHaveCount(0, { timeout: 1500 });
+    }).toPass({ timeout: 40_000 });
+    await expect(retryCard(page)).toBeVisible();
+    await expect(skipButton(page)).toHaveCount(0);
+    await expect.poll(depth).toBe(before);
+
+    // 홈은 어디서 들어왔든 처음 화면이다. 지나온 단계가 방문 기록에도 남지 않는다
+    await tab(j.tabJournal).click();
+    await expect(jr).toBeVisible();
+    await tab(j.tabHome).click();
+    await expect(jr).toHaveCount(0);
+    await expect(input(page)).toBeVisible();
+    await expect(retryCard(page)).toHaveCount(0);
+    await expect(skipButton(page)).toHaveCount(0);
+    await expect.poll(depth).toBe(0);
   });
 
   test("여러 날의 기록은 최근 장부터 보이고, 화살표로 이전 장으로 넘어간다", async ({

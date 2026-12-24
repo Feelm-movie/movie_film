@@ -294,7 +294,8 @@ export default function Journal({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) =>
       e.key === "Escape" &&
-      !writing &&
+      // 종이에 적던 글이 있을 때만 막는다. 책장에서는 쓸 장이 정해져 있어도(writing) 물러날 수 있어야 한다
+      !(stage === "write" && writing && draft.trim()) &&
       (stage === "archive" ? archiveToShelf() : close());
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
