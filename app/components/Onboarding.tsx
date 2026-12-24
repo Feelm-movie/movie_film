@@ -10,6 +10,7 @@ import {
   type Gender,
 } from "@/lib/client/analytics";
 import Orb, { type OrbState } from "./Orb";
+import "@/app/fonts/record/record.css"; // 기록 글씨
 import "./onboarding.css";
 
 // 처음 온 사람에게 첫 질문(FirstAsk)보다 먼저 나오는 온보딩.

@@ -26,7 +26,7 @@ import {
   isTypewriterLocked,
   type TypewriterId,
 } from "@/lib/client/typewriter";
-import { Lock } from "lucide-react";
+import { ChevronLeft, Lock } from "lucide-react";
 
 // 타자기 고르기 (12/21 태오). 가게 진열장에서 물건을 고르는 흐름을 따른다:
 // ① 들어서면 멀리서 책장이 보이고 카메라가 다가간다(버튼 없이 바로. 처음 들어올 때만, 누르면 바로 끝난다)
@@ -47,6 +47,7 @@ export default function TypewriterPick({
   start,
   current,
   posters = [],
+  onArchive,
   onPick,
 }: {
   /** 처음이면 카메라가 멀리서 다가오고, 타자기를 바꾸러 왔으면 바로 책장이다 */
@@ -54,6 +55,8 @@ export default function TypewriterPick({
   current: TypewriterId | null;
   /** 본 영화 포스터 주소(최근 것부터). 책장의 포스터 칸에 최근 석 장이 기대어 선다 */
   posters?: string[];
+  /** 포스터 칸을 누르면 보관함을 연다. 남긴 기록이 없으면 주지 않는다 */
+  onArchive?: () => void;
   onPick: (id: TypewriterId) => void;
 }) {
   // 데스크톱은 벽과 바닥이 화면 전체를 채우는 가로 장면, 전화기는 책장만 담은 세로 장면
@@ -238,7 +241,7 @@ export default function TypewriterPick({
             onLoad={() => setLoaded(shelf.src)}
             onClick={() => zoom && back()}
           />
-          {/* 포스터 칸: 최근에 본 석 장. 맨 앞이 가장 최근이다. 장식이라 누를 수 없다 */}
+          {/* 포스터 칸: 최근에 본 석 장. 맨 앞이 가장 최근이다. 그림은 장식이고, 남긴 기록이 있으면 그 위의 버튼이 보관함을 연다 */}
           {posters.length > 0 && (
             <div
               className="tp-posters"
@@ -258,6 +261,32 @@ export default function TypewriterPick({
                   <img key={src} src={src} alt="" draggable={false} />
                 ))}
             </div>
+          )}
+          {onArchive && (
+            <button
+              type="button"
+              className="tp-spot tp-spot-posters"
+              aria-label={j.posters}
+              tabIndex={panning || zoom ? -1 : 0}
+              style={{
+                left: `${shelf.posters.x}%`,
+                top: `${shelf.posters.y}%`,
+                width: `${shelf.posters.w}%`,
+                height: `${shelf.posters.h}%`,
+              }}
+              onClick={() => {
+                if (panning) return;
+                if (zoom) back();
+                else {
+                  haptic("tap");
+                  leave(onArchive);
+                }
+              }}
+            >
+              <span className="tp-drawer-label" aria-hidden>
+                {j.posters}
+              </span>
+            </button>
           )}
           {SHELF_ONE.map((t) => {
             const spot = wide ? t.spotWide : t.spot;
@@ -363,6 +392,18 @@ export default function TypewriterPick({
           )}
         </div>
       )}
+      <button
+        type="button"
+        className="tp-toshelf home-press"
+        data-on={(zoom !== null && !backing) || undefined}
+        onClick={() => {
+          haptic("tap");
+          back();
+        }}
+      >
+        <ChevronLeft size={18} aria-hidden />
+        {j.toShelf}
+      </button>
       {zoom && (
         <div className="tp-detail">
           <p className="tp-chosen" aria-live="polite">
