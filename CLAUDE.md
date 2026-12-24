@@ -1,6 +1,6 @@
 # Claude 작업 규칙 — feelm
 
-한 줄 쓰면 내 OTT에 있는 영화 한 편을 골라 주는 감정 큐레이션 웹. 이태오가 기획, 디자인, 개발, 운영을 혼자 한다. 저장소는 `taeolee1310/movie_film`, 운영 주소는 https://moviefilm-kappa.vercel.app.
+한 줄 쓰면 내 OTT에 있는 영화 한 편을 골라 주는 감정 큐레이션 웹. 이태오가 기획, 디자인, 개발, 운영을 혼자 한다. 저장소는 `Feelm-movie/movie_film`, 운영 주소는 https://moviefilm-kappa.vercel.app.
 
 - 사람용 소개와 명령: `README.md`
 - 깃 순서: `CONTRIBUTING.md`
