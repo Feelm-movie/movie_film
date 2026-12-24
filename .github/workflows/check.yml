@@ -44,7 +44,10 @@ jobs:
           for i in $(seq 1 60); do curl -sf -o /dev/null http://localhost:3210/api/warm && break; sleep 1; done
           BASE_URL=http://localhost:3210 node --import ./lib/server/__tests__/register.mjs --test lib/server/__tests__/*.test.mjs
 
+  # 화면 검사는 저절로 돌지 않는다(12/24 태오). 머지 전에 작업하는 컴퓨터에서 전체를 한 번 돌리므로(약 6분), 여기서 또 돌리면 20분을 더 기다리게 된다.
+  # 새 컴퓨터에서 확인하고 싶을 때만 깃허브 Actions의 "Run workflow"로 돌린다
   screen:
+    if: github.event_name == 'workflow_dispatch'
     name: ${{ matrix.name }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
