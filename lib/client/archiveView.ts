@@ -127,3 +127,51 @@ export function swapPanel(panel: HTMLElement, height: number, arrowX: number) {
     easing: EASE,
   });
 }
+
+/** 한 장을 지울 때: 그 장이 작아지며 사라지고, 남은 것들이 빈자리로 옮겨 온다 */
+export async function closeGap(
+  box: HTMLElement,
+  gone: HTMLElement,
+  update: () => void,
+) {
+  if (calm()) return update();
+  await Promise.allSettled(
+    [...gone.children].map(
+      (c) =>
+        c.animate([{}, { opacity: 0, scale: 0.94 }], {
+          duration: 140,
+          easing: EASE,
+          fill: "forwards",
+        }).finished,
+    ),
+  );
+  // 그리드의 장은 자기 상자가 없어서(display: contents) 포스터 칸을, 목록에서는 한 줄 전체를 옮긴다
+  const one = box.dataset.view === "grid" ? ".ja-head" : ".ja-entry";
+  const rest = [
+    ...box.querySelectorAll<HTMLElement>(`${one}, .ja-month, .ja-foot`),
+  ].filter((e) => !gone.contains(e));
+  const from = rest.map((e) => e.getBoundingClientRect());
+  update();
+  const view = box.getBoundingClientRect();
+  const seen = (r: DOMRect) => r.bottom > view.top && r.top < view.bottom;
+  const moves: Animation[] = [];
+  rest.forEach((e, i) => {
+    const to = e.getBoundingClientRect();
+    const was = from[i];
+    if (!to.width || !was.width || (!seen(to) && !seen(was))) return;
+    const x = was.left - to.left;
+    const y = was.top - to.top;
+    if (Math.abs(x) < 1 && Math.abs(y) < 1) return;
+    moves.push(
+      e.animate(
+        [{ transform: `translate(${x}px, ${y}px)` }, { transform: "none" }],
+        { duration: 280, easing: EASE },
+      ),
+    );
+  });
+  if (!moves.length) return;
+  box.dataset.moving = "";
+  void Promise.allSettled(moves.map((m) => m.finished)).then(() => {
+    delete box.dataset.moving;
+  });
+}

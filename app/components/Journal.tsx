@@ -36,6 +36,7 @@ import {
 } from "@/lib/client/drawer";
 import {
   NOTE_COUNT_FROM,
+  deletePages,
   inkSpot,
   NOTE_MAX,
   loadJournal,
@@ -71,11 +72,13 @@ import {
 } from "@/lib/client/typeSound";
 import { playPaperSound, preparePaperSound } from "@/lib/client/paperSound";
 import {
+  calm,
   loadArchiveView,
   movePosters,
   saveArchiveView,
   type ArchiveView,
 } from "@/lib/client/archiveView";
+import EraseAsk from "./EraseAsk";
 import JournalArchive from "./JournalArchive";
 import TypeSheet from "./TypeSheet";
 import ShelfScene, { type ShelfPoster } from "./ShelfScene";
@@ -466,6 +469,105 @@ export default function Journal({
   // 서랍의 포스터: 봤다고 알려 준 영화와 기록을 남긴 영화가 꽂힌다(최근 것부터, 열 장까지). 뒷면에는 그 영화가 적힌 장의 기록이 보인다.
   // 본 영화가 다섯 편이 안 되면 남는 자리는 기본으로 꽂아 둔 영화가 채운다
   const [hidden, setHidden] = useState<string[]>(() => loadHidden());
+  // 기록 지우기 (12/24 태오): 포스터와 기록은 함께 지워진다. 같은 영화에 쓴 다른 장이 남아 있으면 포스터는 그대로 둔다
+  const writtenFor = (movieId: number) =>
+    saved.filter((p) => p.note && p.movie?.id === movieId);
+  const favoriteSrc = (movieId: number) => {
+    const f = SHELF_FAVORITES.find((x) => x.id === movieId);
+    return f && tmdbImage(f.poster, "w342");
+  };
+  const losesPoster = (p: JournalPage) => {
+    if (!p.movie) return false;
+    const { id } = p.movie;
+    const src = favoriteSrc(id);
+    return (
+      !writtenFor(id).some((x) => x.id !== p.id) &&
+      (drawer.some((d) => d.id === id) || (!!src && !hidden.includes(src)))
+    );
+  };
+  const eraseText = (p: JournalPage) =>
+    [
+      j.eraseAsk,
+      losesPoster(p) && j.eraseWithPoster,
+      p.movie && shared.includes(p.movie.id) && j.eraseShared,
+    ]
+      .filter(Boolean)
+      .join(" ");
+  // 기본으로 꽂아 둔 영화는 서랍에서 빼도 빈자리를 다시 채우므로, 뺐다고 적어 둔다
+  const unshelve = (movieId: number) => {
+    setDrawer(removeFromDrawer(movieId));
+    const src = favoriteSrc(movieId);
+    if (src) setHidden(hidePoster(src));
+  };
+  const [erased, setErased] = useState("");
+  const erase = (gone: JournalPage[], source: "archive" | "paper" | "poster") => {
+    const ids = gone.map((p) => p.id);
+    setPages(deletePages(ids));
+    for (const id of ids) delete drafts.current[id];
+    if (writing && ids.includes(writing)) {
+      setWriting(null);
+      setDraft("");
+    }
+    if (sharing && ids.includes(sharing.day)) setSharing(null);
+    setErased(j.erased);
+    track("journal_delete", { source, sheets: ids.length });
+  };
+  const eraseArchived = (p: JournalPage) => {
+    if (p.movie && losesPoster(p)) unshelve(p.movie.id);
+    erase([p], "archive");
+    if (written.length <= 1) leaveArchive(); // 마지막 한 장을 지웠으면 빈 보관함에 남겨 두지 않는다
+  };
+  const [askErase, setAskErase] = useState<string | null>(null);
+  // 종이를 바로 가운데에 세운다. 옆으로 넘어오는 도중에 종이 높이가 바뀌면 브라우저가 이전 종이로 되돌려 놓는다
+  const centerSlot = (i: number) => {
+    const r = rail.current;
+    const el = r?.children[i] as HTMLElement | undefined;
+    if (r && el)
+      r.scrollTo({
+        left: el.offsetLeft - (r.clientWidth - el.offsetWidth) / 2,
+        behavior: "instant",
+      });
+  };
+  const erasePaper = async (p: JournalPage) => {
+    const r = rail.current;
+    const at = pages.findIndex((x) => x.id === p.id);
+    const slot = r?.children[at] as HTMLElement | undefined;
+    if (!r || !slot || paperErasing.current) return;
+    paperErasing.current = true;
+    haptic("heavy");
+    playPaperSound("close");
+    const ease = "cubic-bezier(0.23, 1, 0.32, 1)";
+    const out = calm()
+      ? null
+      : slot.animate([{}, { opacity: 0, scale: 0.94, translate: "0 -12px" }], {
+          duration: 160,
+          easing: ease,
+          fill: "forwards",
+        });
+    await out?.finished.catch(() => {});
+    flushSync(() => {
+      if (p.movie && losesPoster(p)) unshelve(p.movie.id);
+      erase([p], "paper");
+      setAskErase(null);
+    });
+    out?.cancel(); // 오늘 장을 지우면 같은 자리에 빈 오늘 종이가 온다
+    paperErasing.current = false;
+    // 옆에 있던 장이 빈자리로 들어온다
+    const next = Math.min(at, r.children.length - 1);
+    const el = r.children[next] as HTMLElement;
+    centerSlot(next);
+    setActive(next);
+    if (out)
+      el.animate(
+        [
+          { opacity: 0, translate: `${next < at ? -48 : 48}px 0` },
+          { opacity: 1, translate: "0 0" },
+        ],
+        { duration: 300, easing: ease },
+      );
+  };
+  const paperErasing = useRef(false);
+
   const shelfPosters: ShelfPoster[] = [];
   for (const m of drawer) {
     if (!m.poster || shelfPosters.length >= DRAWER_SHOWN) continue;
@@ -479,6 +581,8 @@ export default function Journal({
       day: page?.day,
       mood: page?.mood,
       note: page?.note,
+      notes: writtenFor(m.id).length,
+      shared: shared.includes(m.id),
     });
   }
   for (const f of SHELF_FAVORITES) {
@@ -498,6 +602,8 @@ export default function Journal({
         day: page?.day,
         mood: page?.mood,
         note: page?.note,
+        notes: writtenFor(f.id).length,
+        shared: shared.includes(f.id),
       });
     }
   }
@@ -516,6 +622,9 @@ export default function Journal({
         } as CSSProperties
       }
     >
+      <p className="sr-only" role="status">
+        {erased}
+      </p>
       <header className="jr-top" data-wide={stage === "archive" || undefined}>
         <h2 className="jr-title">
           {stage === "archive" ? j.posters : j.title}
@@ -611,6 +720,8 @@ export default function Journal({
           leaving={archiveLeaving}
           backup={backup}
           onExport={exportFile}
+          eraseText={eraseText}
+          onErase={eraseArchived}
           onEdit={(p) => {
             startWrite(p);
             toPaper(p);
@@ -648,11 +759,11 @@ export default function Journal({
             posters={shelfPosters}
             onArchive={openArchive}
             onPosterRemove={(p) => {
-              // 기록은 그대로 두고 서랍에서만 뺀다
-              if (p.id !== undefined) {
-                removeFromDrawer(p.id);
-                setDrawer(loadDrawer());
-              } else setHidden(hidePoster(p.src));
+              // 그 영화에 쓴 기록도 함께 지운다. 쓴 기록이 있으면 책장에서 먼저 묻고 온다(12/24 태오)
+              if (p.movieId === undefined) return;
+              const gone = writtenFor(p.movieId);
+              unshelve(p.movieId);
+              if (gone.length) erase(gone, "poster");
               track("journal_poster_remove", {});
             }}
             onPosterWrite={(p) => {
@@ -916,6 +1027,31 @@ export default function Journal({
                             >
                               {p.note ? j.edit : j.write}
                             </button>
+                            {/* 아직 아무것도 남지 않은 오늘 종이에는 지울 것이 없다 */}
+                            {saved.includes(p) && (
+                              <>
+                                <button
+                                  type="button"
+                                  className="jr-link jr-link-erase home-press"
+                                  aria-expanded={askErase === p.id}
+                                  onClick={() => {
+                                    haptic("tap");
+                                    centerSlot(i);
+                                    setAskErase(
+                                      askErase === p.id ? null : p.id,
+                                    );
+                                  }}
+                                >
+                                  {j.erase}
+                                </button>
+                                <EraseAsk
+                                  open={askErase === p.id && i === active}
+                                  text={eraseText(p)}
+                                  onErase={() => void erasePaper(p)}
+                                  onKeep={() => setAskErase(null)}
+                                />
+                              </>
+                            )}
                             {/* 관람평: 영화가 찍힌 장에서 기록과 따로 적는다. 기록은 올라가지 않는다 */}
                             {p.movie && (
                               <div className="jr-share">

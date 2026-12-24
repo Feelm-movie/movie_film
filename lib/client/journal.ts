@@ -207,6 +207,13 @@ export function writeNote(id: string, note: string, now = new Date()) {
   return next;
 }
 
+/** 기록 지우기(12/24 태오): 고른 장을 통째로 지운다. 이 기기에만 있는 값이라 되살릴 수 없다 */
+export function deletePages(ids: string[]) {
+  const next = loadJournal().filter((p) => !ids.includes(p.id));
+  save(next);
+  return next;
+}
+
 /** 종이 위에 보일 날짜: 2026. 12. 21. 월요일 */
 /** 잉크 자국(ink.webp)을 어디서부터 댈지. 장마다 달라서 옅은 글자가 늘 같은 자리에 오지 않고, 같은 장은 언제 봐도 같다 */
 export function inkSpot(id: string): [number, number] {

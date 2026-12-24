@@ -489,6 +489,22 @@
 .ja-links { display: flex; flex-wrap: wrap; align-items: center; gap: 0 18px; margin: 10px 0 0 -2px; }
 .ja-links .jr-link { min-height: 44px; }
 .ja-month:focus-visible, .ja-head:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: -2px; }
+/* 기록 지우기 (12/24 태오): 누른 자리 아래에서 한 번 묻는다. 책장에서는 들어 올린 포스터 아래, 화면 맨 아래에서 묻는다 */
+.jr-link-erase { margin-left: 18px; }
+.jr-erase-box { padding: 12px 2px 8px; }
+.jr-erase-box p { max-width: 34em; font-family: var(--font-sans, inherit); font-size: 14px; line-height: 1.6; color: var(--ink); word-break: keep-all; }
+.jr-erase-actions { display: flex; gap: 4px; margin-top: 10px; }
+.jr-erase-actions .jr-btn { min-height: 44px; border-radius: 8px; }
+.tp-erase { position: absolute; inset: 0; z-index: 12; display: flex; align-items: flex-end; opacity: 0; visibility: hidden; transition: opacity 0.15s ease-out, visibility 0s 0.15s; }
+.tp-erase[data-on] { opacity: 1; visibility: visible; transition: opacity 0.24s ease-out; }
+.tp-erase > div { width: 100%; padding: 72px 24px calc(var(--tabbar-h, 0px) + 24px); text-align: center; background: linear-gradient(to top, rgb(0 0 0 / 0.86), rgb(0 0 0 / 0.72) 60%, rgb(0 0 0 / 0)); translate: 0 12px; transition: translate 0.15s cubic-bezier(0.23, 1, 0.32, 1); }
+.tp-erase[data-on] > div { translate: 0 0; transition-duration: 0.28s; }
+.tp-erase p { max-width: 22em; margin: 0 auto; font-size: 15px; line-height: 1.6; font-weight: 500; color: #f4f4f5; word-break: keep-all; }
+.tp-erase > div > div { display: flex; justify-content: center; gap: 8px; margin-top: 16px; }
+.tp-erase button { min-height: 48px; padding: 0 22px; border-radius: 9999px; font-size: 15px; font-weight: 600; cursor: pointer; }
+.tp-erase-yes { background: #f4f4f5; color: #121212; }
+.tp-erase-no { background: rgb(255 255 255 / 0.14); color: #f4f4f5; }
+@media (prefers-reduced-motion: reduce) { .tp-erase > div { translate: none; transition: none; } }
 @media (prefers-reduced-motion: reduce) {
   .ja { animation: tp-fade 0.2s ease both; }
   .ja-leaving { animation: none; opacity: 0; }

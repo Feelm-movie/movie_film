@@ -5,6 +5,7 @@ import { flushSync } from "react-dom";
 import { ChevronDown } from "lucide-react";
 import { copy } from "@/content/copy";
 import {
+  closeGap,
   holdPoster,
   swapPanel,
   type ArchiveView,
@@ -13,6 +14,7 @@ import { playPaperSound } from "@/lib/client/paperSound";
 import { haptic } from "@/lib/client/haptic";
 import { inkSpot, paperDate, type JournalPage } from "@/lib/client/journal";
 import { tmdbImage } from "@/lib/client/tmdb";
+import EraseAsk from "./EraseAsk";
 
 // 보관함 (12/23 태오, Platen 참고): 남긴 기록이 달마다 쌓여 있고, 하나를 누르면 그 자리에서 아래로 펼쳐져 전체가 보인다.
 // 12/24 태오: 포스터 그리드로 먼저 보고, 글을 훑을 때는 목록으로 바꾼다. 둘은 같은 요소이고 자리만 다르다(journal.css의 [data-view]).
@@ -36,6 +38,8 @@ export default function JournalArchive({
   onExport,
   onEdit,
   onShare,
+  eraseText,
+  onErase,
 }: {
   /** 글을 남긴 장만, 날짜 오름차순 */
   pages: JournalPage[];
@@ -50,6 +54,9 @@ export default function JournalArchive({
   onExport: () => void;
   onEdit: (p: JournalPage) => void;
   onShare: (p: JournalPage) => void;
+  /** 지우기 전에 물을 말(함께 빠지는 포스터, 남는 관람평까지) */
+  eraseText: (p: JournalPage) => string;
+  onErase: (p: JournalPage) => void;
 }) {
   const [picked, setOpen] = useState(() => new Set(start ? [start] : []));
   const grid = view === "grid";
@@ -59,6 +66,23 @@ export default function JournalArchive({
   const [seen, setSeen] = useState(picked);
   const [folded, setFolded] = useState<Set<string>>(() => new Set());
   const list = useRef<HTMLDivElement>(null);
+  const [asking, setAsking] = useState<string | null>(null); // 지울지 묻고 있는 장
+  const erasing = useRef(false);
+  const erase = (p: JournalPage, entry: HTMLElement | null) => {
+    const box = list.current;
+    if (erasing.current || !box || !entry) return;
+    erasing.current = true;
+    haptic("heavy");
+    playPaperSound("close");
+    void closeGap(box, entry, () => {
+      flushSync(() => {
+        setAsking(null);
+        setOpen((s) => new Set([...s].filter((id) => id !== p.id)));
+        onErase(p);
+      });
+      box.focus({ preventScroll: true });
+    }).finally(() => (erasing.current = false));
+  };
 
   useLayoutEffect(() => {
     const box = list.current;
@@ -89,6 +113,7 @@ export default function JournalArchive({
   const toggle = (p: JournalPage, head: HTMLElement) => {
     haptic("tap");
     playPaperSound(open.has(p.id) ? "close" : "open");
+    setAsking(null);
     const box = list.current;
     const change = () => {
       setSeen((s) => new Set(s).add(p.id));
@@ -186,6 +211,10 @@ export default function JournalArchive({
                       onToggle={(head) => toggle(p, head)}
                       onEdit={() => onEdit(p)}
                       onShare={() => onShare(p)}
+                      asking={asking === p.id}
+                      eraseText={eraseText(p)}
+                      onAsk={(on) => setAsking(on ? p.id : null)}
+                      onErase={(entry) => erase(p, entry)}
                     />
                   ))}
                 </div>
@@ -224,6 +253,10 @@ function Entry({
   onToggle,
   onEdit,
   onShare,
+  asking,
+  eraseText,
+  onAsk,
+  onErase,
 }: {
   page: JournalPage;
   grid: boolean;
@@ -234,7 +267,12 @@ function Entry({
   onToggle: (head: HTMLElement) => void;
   onEdit: () => void;
   onShare: () => void;
+  asking: boolean;
+  eraseText: string;
+  onAsk: (on: boolean) => void;
+  onErase: (entry: HTMLElement | null) => void;
 }) {
+  const entry = useRef<HTMLElement>(null);
   // 영화 없이 쓴 날은 글의 첫 줄이 제목이 된다
   const lines = p.note.trim().split("\n");
   const title = p.movie?.title ?? lines[0];
@@ -242,6 +280,7 @@ function Entry({
   const poster = p.movie?.poster ? tmdbImage(p.movie.poster, "w342") : null;
   return (
     <article
+      ref={entry}
       className="ja-entry"
       data-open={open || undefined}
       style={
@@ -316,7 +355,24 @@ function Entry({
                       {j.share}
                     </button>
                   ))}
+                <button
+                  type="button"
+                  className="jr-link home-press"
+                  aria-expanded={asking}
+                  onClick={() => {
+                    haptic("tap");
+                    onAsk(!asking);
+                  }}
+                >
+                  {j.erase}
+                </button>
               </div>
+              <EraseAsk
+                open={asking}
+                text={eraseText}
+                onErase={() => onErase(entry.current)}
+                onKeep={() => onAsk(false)}
+              />
             </div>
           )}
         </div>
