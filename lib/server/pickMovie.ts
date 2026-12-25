@@ -8,7 +8,7 @@ import { NO_EMOTION, NO_EMOTION_RULE, SKIP_RULE, WISH_RANK_RULE, WISH_RULE, wish
 import { ragCandidates, ragReady, type RagResult } from "./recommendRag";
 import { localCandidates, localReady } from "./localEngine";
 import { myOttFirst, rejectReason } from "./rejectReason";
-import { TmdbError, detailUrls, findMovie, movieInfo, type MovieInfo } from "./tmdb";
+import { TmdbError, findMovie, movieInfo, type MovieInfo } from "./tmdb";
 import { SEEN_PROMPT_MAX, pickOne, reallowOldest, uniqueById } from "./variety";
 
 // 추천 1편 고르기. 후보를 뽑는 방법이 두 가지이고, 뽑은 뒤의 처리는 같다.
@@ -20,7 +20,7 @@ import { SEEN_PROMPT_MAX, pickOne, reallowOldest, uniqueById } from "./variety";
 const TOTAL_MS = 17000; // 서버 전체 17초. 설계 문서는 15초였으나 늦은 검색을 오류 대신 기다리려고 늘렸다(11/29 동훈, ragConstants.ts SEARCH_BUDGET_MS). 화면은 20초까지 기다린다
 const AI_TIMEOUT_MS = 10000; // 설계 문서는 6초지만 11/26 실측 7.5~8.4초라 10초로 정함(동훈 결정, 우현에게 알림). 전체 15초는 그대로
 const RETRY_MIN_LEFT_MS = 7000; // 남은 시간이 이보다 적으면 AI를 다시 부르지 않는다
-const DETAIL_RESERVE_MS = 1500; // 후보 확인을 이만큼 일찍 끊어, 고른 영화의 상세 주소(위키데이터)를 조회할 시간을 남긴다
+const DETAIL_RESERVE_MS = 1500; // 후보 확인을 이만큼 일찍 끊어, 한줄평(comments.ts)을 읽을 시간을 남긴다. 상세 주소는 표에서 바로 읽어 시간이 들지 않는다
 const TMDB_CHECK_RESERVE_MS = 1000; // RAG에서 넘어온 요청이 AI 뒤에 후보를 TMDB에서 확인할 최소 시간
 const CANDIDATES = 8;
 const REJECTS = 4; // 고르는 과정 연출에서 빠지는 후보 수 (화면 Picking의 자리 4칸)
@@ -282,13 +282,8 @@ export async function pickMovie(req: RecommendRequest, coldStart: boolean, start
       };
     });
 
-  // 위키데이터에 작품 ID가 있는 OTT는 앱 상세 화면 주소로 바꾼다. 없으면 검색·TMDB 링크 그대로.
-  // 전체 15초 안에서 남은 만큼만 기다린다. 못 받으면 검색·TMDB 링크로 보낸다.
-  // 한줄평도 같은 때 동시에 읽는다. 추천작과 후보(바꾸기로 결과가 될 수 있음)를 한 번에. 키 없음·오류·늦음이면 칸 없이 보낸다(comments.ts).
-  const [details, comments] = await Promise.all([
-    within(detailUrls(movie.id), deadline - Date.now(), {}),
-    within(getComments([movie.id, ...rejects.map((r) => r.id)]), deadline - Date.now(), undefined),
-  ]);
+  // 한줄평은 추천작과 후보(바꾸기로 결과가 될 수 있음)를 한 번에 읽는다. 키 없음·오류·늦음이면 칸 없이 보낸다(comments.ts).
+  const comments = await within(getComments([movie.id, ...rejects.map((r) => r.id)]), deadline - Date.now(), undefined);
   const withComments = (id: number) => {
     if (!comments) return {};
     const s = comments.get(id);
@@ -297,7 +292,6 @@ export async function pickMovie(req: RecommendRequest, coldStart: boolean, start
   for (const r of rejects) if (r.movie) Object.assign(r.movie, withComments(r.id));
   const providers = movie.providers.map((p) => ({
     ...p,
-    ...(details[p.id] ? { url: details[p.id]!, link_type: "detail" as const } : {}),
     is_my_ott: req.my_ott.includes(p.id),
   }));
   return {
