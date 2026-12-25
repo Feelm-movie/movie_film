@@ -83,7 +83,7 @@ function ottIdOf(name: string): OttId | null {
 // OTT 검색 주소 형식. 11/24 링크 실험(prototypes/ott-link-test, 동훈 휴대폰 확인)에서 가져왔다.
 // 넷플릭스·티빙·웨이브·왓챠는 검색이 열리는 것 확인.
 // 디즈니+는 검색 주소가 자체 "페이지 없음" 화면으로 가서(11/26 동훈 확인) 빼고, TMDB의 볼 수 있는 곳 페이지로 보낸다.
-// 상세 화면으로 바로 보내려면 위키데이터의 OTT별 작품 ID가 필요해서 공개 뒤로 미룬다.
+// 상세 주소(아래 DETAIL)를 모를 때만 쓴다. 티빙 검색은 로그인하지 않은 사람에게는 첫 화면이 열린다(12/25 확인).
 // 쿠팡플레이는 TMDB에 한국 정보가 없어 쿠팡플레이 작품 페이지 표(coupangOf)로 상세 링크를 만든다. 아래 coupang 검색 주소는 표에 없을 때만 쓰인다.
 const SEARCH: Partial<Record<OttId, (q: string) => string>> = {
   netflix: (q) => `https://www.netflix.com/search?q=${q}`,
@@ -93,48 +93,30 @@ const SEARCH: Partial<Record<OttId, (q: string) => string>> = {
   coupang: () => "https://coupangplay.app.link/l57BMr1B8zb", // 앱 첫 화면만 열림 (검색 불가)
 };
 
-// 앱의 영화 상세 화면으로 바로 보내는 주소 (PRD "보러 가기" 1순위: 앱이 열려 바로 볼 수 있는 화면).
-// OTT별 작품 ID는 위키데이터에서 TMDB 영화 ID로 찾는다. 11/24 링크 실험(prototypes/ott-link-test)과 같은 속성·주소 형식.
-// 티빙·디즈니+ 상세는 동훈 휴대폰에서 앱 상세 화면 열림 확인, 넷플릭스 상세는 구독이 없어 미확인.
-const DETAIL: Partial<Record<OttId, { prop: string; url: (id: string) => string }>> = {
-  netflix: { prop: "P1874", url: (id) => `https://www.netflix.com/title/${id}` },
-  disney: { prop: "P13902", url: (id) => `https://www.disneyplus.com/browse/${id}` },
-  tving: { prop: "P11960", url: (id) => `https://www.tving.com/contents/${id}` },
+// 앱의 영화 상세 화면으로 바로 보내는 주소 (PRD "보러 가기" 1순위). OTT별 작품 번호는 미리 만들어 둔 표에서 읽는다.
+// scripts/collect-ott-links.mjs → scripts/match-ott-links.py → data/local/ott-links.json { links: { tmdbId: { tving: 번호, … } } }
+// 전에는 추천할 때마다 위키데이터에 물었다(12/25에 바꿈). 티빙은 추천 영화의 22%만 번호가 있었고, 같은 제목의 다른 영화로 잘못 이어진 것도 있었고
+// (2022년 〈중독〉이 2002년 〈중독〉으로), 추천작 1편에만 물어서 "다른 영화로 바꾸기"를 하면 늘 검색 화면으로 갔다.
+// 표에는 제목에 더해 감독, 배우, 상영 시간, 연도로 같은 영화임을 확인한 것만 있다. 없으면 검색 주소로 남는다(추천에서 빼지는 않는다).
+const DETAIL: Partial<Record<OttId, (id: string) => string>> = {
+  netflix: (id) => `https://www.netflix.com/title/${id}`,
+  disney: (id) => `https://www.disneyplus.com/browse/${id}`,
+  tving: (id) => `https://www.tving.com/contents/${id}`,
+  watcha: (id) => `https://watcha.com/contents/${id}`,
 };
-
-const WD = "https://www.wikidata.org/w/api.php";
-// 위키미디어 규칙: "이름/버전 (연락처)". 연락처가 없으면 "신원 불명"으로 IP당 분당 10회만 허용돼,
-// IP를 여러 사이트가 같이 쓰는 Vercel에서는 거의 항상 429로 막혀 상세 링크 대신 검색 링크로 떨어졌다(11/27 실측).
-// 연락처(공개 주소)를 넣으면 분당 200회. 개인 이메일 대신 서비스 주소를 연락처로 쓴다.
-const WD_HEADERS = { "user-agent": "feelm/1.0 (https://moviefilm-kappa.vercel.app) node-fetch" };
-const DETAIL_TIMEOUT_MS = 3000;
-
-/**
- * 고른 영화 1편의 OTT별 상세 주소. 위키데이터에 없거나 3초 안에 답이 없으면 빈 값(검색·TMDB 링크로 남는다).
- * 처음엔 실험 페이지처럼 SPARQL로 조회했는데, 처음 묻는 영화는 20~89초가 걸려 쓸 수 없었다(11/26 실측).
- * 검색 API(TMDB ID로 위키데이터 항목 찾기) → 항목 정보 2단계로 바꿔 0.9~2.5초가 됐다.
- */
-export async function detailUrls(tmdbId: number): Promise<Partial<Record<OttId, string>>> {
-  const signal = AbortSignal.timeout(DETAIL_TIMEOUT_MS);
-  try {
-    const search = await (
-      await fetch(`${WD}?action=query&list=search&srsearch=haswbstatement:P4947=${tmdbId}&srlimit=1&format=json`, { headers: WD_HEADERS, signal })
-    ).json();
-    const qid: string | undefined = search?.query?.search?.[0]?.title;
-    if (!qid || !/^Q\d+$/.test(qid)) return {};
-    const entity = await (
-      await fetch(`${WD}?action=wbgetentities&ids=${qid}&props=claims&format=json`, { headers: WD_HEADERS, signal })
-    ).json();
-    const claims = entity?.entities?.[qid]?.claims ?? {};
-    const out: Partial<Record<OttId, string>> = {};
-    for (const [ott, d] of Object.entries(DETAIL) as [OttId, { prop: string; url: (id: string) => string }][]) {
-      const id: unknown = claims[d.prop]?.[0]?.mainsnak?.datavalue?.value;
-      if (typeof id === "string" && id) out[ott] = d.url(encodeURIComponent(id));
+let linkMap: Record<string, Partial<Record<OttId, string>>> | undefined;
+/** 그 OTT에서 이 영화의 상세 화면 주소. 표에 없으면 null */
+export function detailUrl(id: number, ott: OttId): string | null {
+  if (ott === "coupang") return coupangOf(id);
+  if (linkMap === undefined) {
+    try {
+      linkMap = (JSON.parse(readFileSync(path.join(process.cwd(), "data/local/ott-links.json"), "utf8")) as { links: NonNullable<typeof linkMap> }).links;
+    } catch {
+      linkMap = {};
     }
-    return out;
-  } catch {
-    return {};
   }
+  const ref = linkMap[String(id)]?.[ott];
+  return (ref && DETAIL[ott]?.(encodeURIComponent(ref))) || null;
 }
 
 type ProviderItem = { provider_name: string; logo_path: string };
@@ -227,7 +209,9 @@ export async function movieInfo(id: number): Promise<MovieInfo | null> {
       id: ott,
       name: p.provider_name,
       logo_path: p.logo_path,
-      ...(SEARCH[ott]
+      ...(detailUrl(id, ott)
+        ? { url: detailUrl(id, ott)!, link_type: "detail" as const }
+        : SEARCH[ott]
         ? { url: SEARCH[ott](encodeURIComponent(d.title)), link_type: "search" as const }
         : { url: kr2?.link ?? `https://www.themoviedb.org/movie/${id}/watch?locale=KR`, link_type: "tmdb" as const }),
       is_my_ott: false,
@@ -237,6 +221,8 @@ export async function movieInfo(id: number): Promise<MovieInfo | null> {
   if (cpUrl && !providers.some((x) => x.id === "coupang")) {
     providers.push({ id: "coupang", name: "Coupang Play", logo_path: "", url: cpUrl, link_type: "detail", is_my_ott: false });
   }
+  // 여러 OTT에 있으면 상세 화면이 바로 열리는 곳을 앞에 둔다. 화면은 이 순서를 지키면서 내 OTT만 더 앞으로 옮긴다(WatchRow)
+  providers.sort((a, b) => Number(b.link_type === "detail") - Number(a.link_type === "detail"));
 
   return {
     id: d.id,
