@@ -52,6 +52,185 @@ const withTypewriter = (page: import("@playwright/test").Page) =>
     localStorage.setItem("feelm:typewriter", "type04_curved"),
   );
 
+const noteBox = (page: import("@playwright/test").Page) =>
+  page
+    .getByRole("dialog", { name: j.title })
+    .getByRole("textbox", { name: j.after });
+
+test.describe("기록이 사라지지 않게 (12/26)", () => {
+  test.describe.configure({ timeout: 120_000 });
+  test.beforeEach(async ({ page }) => {
+    await mockApi(page);
+    await withTypewriter(page);
+    await page.goto("/");
+  });
+
+  test("쓰다가 새로고침해도 글이 남아 이어 쓰고, 찍거나 그만 쓰면 쓰던 글은 지워진다", async ({
+    page,
+  }) => {
+    const drafts = () =>
+      page.evaluate(() => localStorage.getItem("feelm:journal-drafts"));
+    await enter(page);
+    await noteBox(page).fill("눈이 와서 오래 걸었다");
+    await page.reload();
+    await enter(page);
+    await expect(noteBox(page)).toHaveValue("눈이 와서 오래 걸었다");
+    await page.getByRole("button", { name: j.save }).click();
+    await expect.poll(async () => (await pages(page))[0]?.note).toBe(
+      "눈이 와서 오래 걸었다",
+    );
+    expect(await drafts()).toBeNull();
+    await page.getByRole("button", { name: j.edit }).first().click();
+    await noteBox(page).fill("고치다 만 글");
+    expect(await drafts()).toContain("고치다 만 글");
+    await page.getByRole("button", { name: j.cancel }).click();
+    expect(await drafts()).toBeNull();
+    expect((await pages(page))[0].note).toBe("눈이 와서 오래 걸었다");
+  });
+
+  test("지난 날 밤에 쓰다 만 글은 그날의 종이에서 이어 쓰고 그날의 기록으로 남는다", async ({
+    page,
+  }) => {
+    await page.evaluate(() =>
+      localStorage.setItem(
+        "feelm:journal-drafts",
+        JSON.stringify({ "2026-01-02": { text: "자정 전에 쓰던 글", at: 1 } }),
+      ),
+    );
+    await enter(page);
+    await expect(noteBox(page)).toHaveValue("자정 전에 쓰던 글");
+    await page.getByRole("button", { name: j.save }).click();
+    await expect.poll(async () => (await pages(page))[0]).toMatchObject({
+      day: "2026-01-02",
+      note: "자정 전에 쓰던 글",
+    });
+  });
+
+  test("저장 공간이 꽉 차면 알리고 쓴 글은 그대로 두며, 비우면 다시 찍힌다", async ({
+    page,
+  }) => {
+    await enter(page);
+    await noteBox(page).fill("꽉 찬 폰에서 쓴 글");
+    await page.evaluate(() => {
+      let s = "x".repeat(1_000_000);
+      for (let i = 0; s.length > 0; i++)
+        try {
+          localStorage.setItem(`fill${i}`, s);
+        } catch {
+          s = s.slice(0, s.length >> 1);
+        }
+    });
+    await page.getByRole("button", { name: j.save }).click();
+    await expect(page.getByText(j.saveFailed)).toBeVisible();
+    await expect(noteBox(page)).toHaveValue("꽉 찬 폰에서 쓴 글");
+    expect(await pages(page)).toHaveLength(0);
+    await page.evaluate(() =>
+      Object.keys(localStorage)
+        .filter((k) => k.startsWith("fill"))
+        .forEach((k) => localStorage.removeItem(k)),
+    );
+    await page.getByRole("button", { name: j.save }).click();
+    await expect.poll(async () => (await pages(page))[0]?.note).toBe(
+      "꽉 찬 폰에서 쓴 글",
+    );
+    await expect(page.getByText(j.saveFailed)).toHaveCount(0);
+  });
+
+  test("타자기를 바꿔도 보고 있던 장과 쓰던 글이 그대로다", async ({
+    page,
+  }) => {
+    await page.evaluate(() => {
+      const p = (day: string, note: string) => ({
+        id: day,
+        day,
+        mood: "",
+        movie: null,
+        after: null,
+        note,
+        at: 1,
+      });
+      localStorage.setItem(
+        "feelm:journal",
+        JSON.stringify([
+          p("2026-01-01", "새해 첫 기록"),
+          p("2026-01-02", "둘째 날 기록"),
+          p("2026-01-03", "셋째 날 기록"),
+        ]),
+      );
+    });
+    await enter(page);
+    const jr = page.getByRole("dialog", { name: j.title });
+    const on = jr.locator(".jr-on");
+    const change = async () => {
+      await jr.getByRole("button", { name: j.change, exact: true }).click();
+      await jr
+        .getByRole("button", {
+          name: j.typewriters.type02_streamlined,
+          exact: true,
+        })
+        .click({ timeout: 30_000 });
+      await jr.getByRole("button", { name: j.pick }).click();
+      await expect(jr.locator(".tp-3d")).toHaveCount(0, { timeout: 30_000 });
+    };
+    // 보기만 하던 장
+    for (const note of ["셋째 날 기록", "둘째 날 기록"]) {
+      await on.getByRole("button", { name: j.prev }).click();
+      await expect(on.getByText(note)).toBeVisible();
+      // 종이가 가운데에 멈춘 뒤에 다음 화살표를 누른다
+      await expect
+        .poll(() =>
+          on.evaluate((e) => {
+            const r = e.getBoundingClientRect();
+            return Math.abs(r.left + r.width / 2 - innerWidth / 2) < 3;
+          }),
+        )
+        .toBe(true);
+    }
+    await change();
+    await expect(on.getByText("둘째 날 기록")).toBeVisible();
+    await expect(noteBox(page)).toHaveCount(0);
+    // 고치려고 열어만 둔 장(아직 한 글자도 치지 않았다)
+    await on.getByRole("button", { name: j.edit }).click();
+    await change();
+    await expect(on).toContainText("2026. 1. 2.");
+    await expect(on.getByRole("textbox", { name: j.after })).toHaveValue(
+      "둘째 날 기록",
+    );
+    // 고치던 글
+    await noteBox(page).fill("둘째 날을 고치는 중");
+    await change();
+    await expect(on).toContainText("2026. 1. 2.");
+    await expect(on.getByRole("textbox", { name: j.after })).toHaveValue(
+      "둘째 날을 고치는 중",
+    );
+  });
+
+  test("기기가 3D 화면을 거둬 가도 같은 3D 장면이 다시 나오고 그대로 쓸 수 있다", async ({
+    page,
+  }) => {
+    await page.getByRole("button", { name: j.tabJournal, exact: true }).click();
+    const jr = page.getByRole("dialog", { name: j.title });
+    await expect(jr.locator(".tp-chosen")).toBeVisible({ timeout: 30_000 });
+    const old = await jr.locator("canvas").first().elementHandle();
+    await old!.evaluate((c) => {
+      const gl = (c as HTMLCanvasElement).getContext("webgl2");
+      gl!.getExtension("WEBGL_lose_context")!.loseContext();
+    });
+    await expect
+      .poll(() => old!.evaluate((c) => c.isConnected))
+      .toBe(false);
+    await expect(jr.locator(".tp-3d canvas")).toHaveCount(1, {
+      timeout: 30_000,
+    });
+    await toShelf(page, "type04_curved");
+    await jr
+      .getByRole("button", { name: j.typewriters.type04_curved, exact: true })
+      .click();
+    await jr.getByRole("button", { name: j.pick }).click();
+    await expect(noteBox(page)).toBeVisible({ timeout: 30_000 });
+  });
+});
+
 test.describe("기록", () => {
   // 3D 장면(모델과 구운 조명 그림)을 받아 그리는 데 테스트 기기에서 몇 초씩 걸린다
   test.describe.configure({ timeout: 120_000 });

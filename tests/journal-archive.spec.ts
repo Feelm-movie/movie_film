@@ -223,7 +223,7 @@ test.describe("보관함", () => {
     await jr
       .locator(".jr-slot")
       .last()
-      .getByRole("button", { name: j.write, exact: true })
+      .getByRole("button", { name: j.resume, exact: true })
       .click();
     await expect(field).toHaveValue("반쯤 쓴 글");
   });

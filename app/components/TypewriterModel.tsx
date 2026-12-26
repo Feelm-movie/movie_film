@@ -60,6 +60,10 @@ export default function TypewriterModel({
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
       renderer.toneMappingExposure = 1.05;
       const canvas = renderer.domElement;
+      // 그리던 3D를 기기가 거둬 가면 빈칸 대신 그림으로 바꾼다. 나가면서 놓아준 것(dead)은 세지 않는다
+      canvas.addEventListener("webglcontextlost", () => {
+        if (!dead) fail.current();
+      });
       canvas.className = "tp-model-canvas";
       canvas.setAttribute("aria-hidden", "true");
 
