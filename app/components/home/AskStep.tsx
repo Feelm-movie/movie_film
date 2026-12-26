@@ -31,7 +31,7 @@ const WAIT_SHIFT: CSSProperties = {
 };
 // 12/10 Figma "수정 / 2 방향 고르기": 왼쪽 정렬 목록 줄, 높이 52, 모서리 14, 흰 글자. 강조(AI가 짐작한 방향, 방금 고른 방향)는 면을 그대로 두고 앰버 선 1.5만
 const dirRow =
-  "home-press relative flex h-13 w-full cursor-pointer items-center gap-2 rounded-[14px] border-[1.5px] bg-surface px-4 text-left text-sm text-ink";
+  "home-press home-choice relative flex h-13 w-full cursor-pointer items-center gap-2 rounded-[14px] border-[1.5px] bg-surface px-4 text-left text-sm text-ink";
 
 const bottomLink =
   "mx-auto mt-auto min-h-11 cursor-pointer px-3 text-xs text-ink-muted underline underline-offset-4 hover:text-ink lg:mt-6";

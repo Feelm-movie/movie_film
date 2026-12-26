@@ -655,3 +655,77 @@
 @media (prefers-reduced-motion: reduce) {
   .home-steps, .home-steps.on, .home-steps span::after, .home-steps span.full::after { transition: none; }
 }
+
+/* ---------- 가로로 든 아이패드 (12/26 태오 시안) ----------
+   왼쪽은 듣고(오브, 말), 오른쪽은 적거나 고른다. 폰, 세로 아이패드, PC는 바뀌지 않는다.
+   조건은 lib/client/padLandscape.ts와 같다.
+   --split-top: 두 단의 위 끝. 입력창이 화면 위쪽에 있어야 자판이 올라와도 가려지지 않는다.
+   오브는 한 개를 계속 쓰므로 자리만 옮긴다: 높이 0인 칸을 왼쪽 단으로 밀고, 말은 그 아래(224px)에서 시작한다 */
+@media (min-width: 1024px) and (orientation: landscape) and (pointer: coarse) {
+  .home-root {
+    --split-w: min(1120px, 100vw - 180px);
+    --split-top: clamp(84px, calc(50dvh - 220px), 280px);
+  }
+  .home-orb { transition: translate 700ms var(--home-ease-linger); }
+  main[data-split] {
+    --home-shift: 0px;
+    --home-orb-scale: 1.65;
+  }
+  main[data-split] > :first-child { transition: none; }
+  main[data-split] .home-orb {
+    height: 0 !important; /* 인라인 값(HomeShell)을 덮는다 */
+    margin-top: 0 !important;
+    translate: calc(var(--split-w) / -2 + 82px) calc(var(--split-top) + 28px);
+  }
+  main[data-split] .home-steps { left: calc(50% - 82px); bottom: calc(100% + 108px); margin-left: 0; }
+  main[data-split] .home-body { max-width: var(--split-w); padding-top: calc(var(--split-top) - 68px); }
+  main[data-split="input"] .home-body,
+  main[data-split] .home-ask {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.06fr);
+    column-gap: 64px;
+  }
+
+  /* 홈 */
+  .home-say { display: block; padding-top: 224px; }
+  .home-say h1 { margin: 0; padding: 0; text-align: left; font-size: clamp(30px, 3.05vw, 42px); line-height: 1.45; word-break: keep-all; }
+  .home-say p { margin: 16px 0 24px; padding: 0; max-width: none; text-align: left; font-size: 17px; line-height: 28px; }
+  .home-act { display: flex; flex-direction: column; min-width: 0; padding-top: 12px; }
+  .home-act .home-dock { order: -1; margin: 0; padding: 0; }
+  .home-act .home-dock input { height: 72px; font-size: 18px; }
+  .home-act > ul { margin: 16px 0 24px; padding: 0; justify-content: flex-start; gap: 10px; }
+  .home-act > ul > li { margin: 0; }
+  .home-act > ul > li[aria-hidden] { display: none; }
+  .home-act > ul button { min-height: 52px; padding-inline: 22px; border-radius: 16px; font-size: 16px; }
+  .home-act > :last-child { margin-top: auto; padding-inline: 0; }
+
+  /* 읽는 중, 방향과 결 고르기, 감정 고치기 */
+  main[data-split] .home-ask { grid-template-rows: auto auto auto 1fr; padding-inline: 0; }
+  .home-ask > * { grid-column: 1; justify-self: start; margin: 0; max-width: none; text-align: left; }
+  .home-ask > :first-child { margin-top: 224px; font-size: 18px; line-height: 30px; }
+  .home-ask > .home-rise p, .home-ask > p[id], .home-ask > p[role="status"] { margin-top: 10px; font-size: clamp(26px, 2.65vw, 34px); line-height: 1.45; text-align: left; }
+  .home-ask > p[role="status"] { font-size: 24px; margin-top: 18px; }
+  .home-ask > .home-rise p + p { margin-top: 8px; font-size: 17px; }
+  .home-ask > button { margin-top: 20px; padding: 0; font-size: 15px; }
+  .home-ask > ul { grid-column: 2; grid-row: 1 / -1; align-self: start; justify-self: stretch; margin-top: 12px; gap: 14px; }
+  .home-ask .home-choice { height: 88px; padding-inline: 30px; border-radius: 22px; font-size: 19px; }
+  .home-ask > ul.grid { gap: 12px; }
+  .home-ask > ul.grid .home-choice { height: 72px; padding-inline: 12px; font-size: 17px; }
+  .home-ask > ul button:not(.home-choice) { min-height: 56px; font-size: 16px; }
+
+  /* 추천 결과: 포스터를 1.4배로 키우고 글자도 키운다 */
+  .home-body:has(> .home-result) { max-width: min(1080px, 100vw - 100px); }
+  .home-result { grid-template-columns: 336px minmax(0, 1fr); column-gap: 52px; padding-inline: 0; }
+  .home-result > :first-child p { font-size: 26px; line-height: 38px; }
+  .home-result .home-chosen-line { zoom: 1.4; }
+  .home-result dl { gap: 20px; padding: 24px; font-size: 16px; }
+  .home-result dl dt { font-size: 13px; }
+}
+/* 아이패드 미니처럼 세로가 낮으면 포스터를 덜 키워 "보러 가기"가 첫 화면에 보이게 한다 */
+@media (min-width: 1024px) and (max-height: 740px) and (orientation: landscape) and (pointer: coarse) {
+  .home-result { grid-template-columns: 328px minmax(0, 1fr); }
+  .home-result .home-chosen-line { zoom: 1.15; }
+}
+@media (min-width: 1024px) and (orientation: landscape) and (pointer: coarse) and (prefers-reduced-motion: reduce) {
+  .home-orb { transition: none; }
+}

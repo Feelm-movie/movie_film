@@ -90,6 +90,15 @@ import ShelfScene, { type ShelfPoster } from "./ShelfScene";
 import TypewriterPick from "./TypewriterPick";
 import "@/app/fonts/record/record.css"; // 기록 글씨
 import "./journal.css";
+import { isPadLandscape } from "@/lib/client/padLandscape";
+
+/** 그 장을 제자리에 세우는 스크롤 위치. 한 장씩 볼 때는 화면 가운데, 두 장을 펼친 화면(journal.css의 scroll-padding)에서는 오른쪽 자리다 */
+const slotLeft = (r: HTMLElement, el: HTMLElement) => {
+  const from = parseFloat(getComputedStyle(r).scrollPaddingLeft);
+  return Number.isFinite(from) && from > 0
+    ? el.offsetLeft - from
+    : el.offsetLeft - (r.clientWidth - el.offsetWidth) / 2;
+};
 
 // 기록 (12/21 태오, Platen 참고): 날짜마다 종이 한 장을 옆으로 넘겨 본다.
 // 기록은 영화 리뷰(만족도 카드, 한줄평)와 별개다: 리뷰는 서버로 가서 다른 사람에게 보이고, 기록은 이 기기에만 남는 내 글이다 (12/21 태오).
@@ -330,7 +339,7 @@ export default function Journal({
     jump.current = null;
     const slot = at >= 0 ? (r.children[at] as HTMLElement | undefined) : null;
     if (!slot) return void (r.scrollLeft = r.scrollWidth);
-    r.scrollLeft = slot.offsetLeft - (r.clientWidth - slot.offsetWidth) / 2;
+    r.scrollLeft = slotLeft(r, slot);
     setActive(at);
     // 관람평을 적으러 왔으면 적는 칸이 보이게 종이를 내린다
     const paper = slot.querySelector<HTMLElement>(".jr-paper");
@@ -451,11 +460,7 @@ export default function Journal({
   const go = (d: number) => {
     const r = rail.current;
     const el = r?.children[active + d] as HTMLElement | undefined;
-    el?.scrollIntoView({
-      behavior: "smooth",
-      inline: "center",
-      block: "nearest",
-    });
+    if (r && el) r.scrollTo({ left: slotLeft(r, el), behavior: "smooth" });
   };
 
   // 폰 키보드 (12/22 태오): 키보드가 올라오면 종이를 그 위로 줄이고, 글을 치는 줄(타자 레일)이 보이게 종이를 굴려 따라간다.
@@ -476,8 +481,13 @@ export default function Journal({
     };
   }, []);
   const follow = () => {
-    const paper = rail.current?.querySelector<HTMLElement>(".jr-on");
-    const row = paper?.querySelector<HTMLElement>(".jr-write .ts");
+    // 두 장을 펼친 화면에서는 왼쪽 장에 쓰고 있을 수도 있어서, 보고 있는 장에 없으면 쓰는 칸이 있는 장을 찾는다
+    const row =
+      rail.current?.querySelector<HTMLElement>(".jr-on .jr-write .ts") ??
+      (isPadLandscape()
+        ? rail.current?.querySelector<HTMLElement>(".jr-write .ts")
+        : null);
+    const paper = row?.closest<HTMLElement>(".jr-paper");
     if (!paper || !row) return;
     const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const box = paper.getBoundingClientRect();
@@ -617,7 +627,7 @@ export default function Journal({
     const el = r?.children[i] as HTMLElement | undefined;
     if (r && el)
       r.scrollTo({
-        left: el.offsetLeft - (r.clientWidth - el.offsetWidth) / 2,
+        left: slotLeft(r, el),
         behavior: "instant",
       });
   };
@@ -806,7 +816,12 @@ export default function Journal({
             }
             onClick={() => {
               if (stage === "archive") return leaveArchive();
-              const { id } = pages[active] ?? lastPage;
+              // 두 장을 펼친 화면에서 왼쪽 장에 쓰고 있었으면 그 장으로 돌아온다
+              const beside = isPadLandscape() ? pages[active - 1] : undefined;
+              const { id } =
+                beside && writing === beside.id
+                  ? beside
+                  : (pages[active] ?? lastPage);
               left.current = { id, typing: writing === id };
               setWriting(null);
               setStage("shelf");
@@ -942,7 +957,9 @@ export default function Journal({
                     data-still={still === p.id || undefined}
                     // 종이의 빈 곳을 누르면 바로 쓰기 시작한다(12/22 태오). 누른 그 순간에 입력 칸이 생기고 초점이 가야 폰 키보드가 올라온다
                     onClick={(e) => {
-                      if (i !== active) return;
+                      // 두 장을 펼친 화면에서는 왼쪽 장도 보고 있는 장이다
+                      if (i !== active && !(i === active - 1 && isPadLandscape()))
+                        return;
                       const t = e.target as HTMLElement;
                       if (
                         t.closest(

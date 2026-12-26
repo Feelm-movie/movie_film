@@ -590,3 +590,23 @@
 @media (prefers-reduced-motion: reduce) {
   .jr-offer, .jr-offer[data-open] { transform: none; transition: opacity 0.2s ease, visibility 0s; }
 }
+
+/* ---------- 가로로 든 아이패드 (12/26 태오 시안) ----------
+   종이 두 장을 펼친 공책처럼 놓는다. 오른쪽이 보고 있는 장(.jr-on), 왼쪽이 그 앞 장이다.
+   한 장씩 넘기는 방식은 그대로라서, 한 번 넘기면 오른쪽 장이 왼쪽으로 간다. 장이 하나뿐이면 가운데에 둔다.
+   조건은 lib/client/padLandscape.ts와 같다. scroll-padding은 Journal.tsx의 slotLeft도 읽는다 */
+@media (min-width: 1024px) and (orientation: landscape) and (pointer: coarse) {
+  .jr { --slot: min(50vw - 24px, 600px); --sheet: calc(var(--slot) - 24px); }
+  .jr-top:not([data-wide]) { max-width: calc(var(--slot) * 2 - 24px); padding-inline: 0 200px; }
+  .jr-rail { align-items: stretch; padding: 0 calc(50vw - var(--slot)) 16px 50vw; scroll-padding-left: 50vw; }
+  .jr-slot { width: var(--slot); padding: 0 12px; scroll-snap-align: start; }
+  .jr-rail:has(> .jr-slot:only-child) { padding-inline: calc(50vw - var(--slot) / 2); scroll-padding-left: 0; }
+  .jr-paper { height: 100%; max-height: none; }
+  .jr-slot:has(+ .jr-slot > .jr-on) > .jr-paper { transform: none; opacity: 1; transition: transform 0.5s var(--ease-out-expo), opacity 0.4s ease; }
+  .jr-slot:has(+ .jr-slot > .jr-on) .jr-type { animation: jr-type 0.55s steps(14, end) calc(0.15s + var(--n, 0) * 0.16s) both; }
+  .tp-3d .tp-shelf-title { font-size: 26px; }
+  .tp-3d .tp-shelf-title .tp-sub { font-size: 15px; }
+}
+@media (min-width: 1024px) and (orientation: landscape) and (pointer: coarse) and (prefers-reduced-motion: reduce) {
+  .jr-slot:has(+ .jr-slot > .jr-on) > .jr-paper { transition: opacity 0.2s ease; }
+}
