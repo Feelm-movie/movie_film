@@ -52,6 +52,8 @@ export async function splitText(text: string, emotion: EmotionId | null, timeout
 export type PickInput = {
   feel: string;
   situation: string | null;
+  core?: string; // 문장의 속뜻(subtext.ts). 있으면 이것과 닮은 처지의 영화를 앞세운다
+  tone?: "light" | "heavy"; // 농담처럼 말했는지. 건네는 말의 온도를 맞춘다
   emotion: EmotionId;
   emotionRead?: boolean; // false = 감정을 못 읽은 요청. emotion은 자리만 채운 값이라 AI에게 감정으로 알려 주지 않는다(wish.ts NO_EMOTION_RULE)
   skipped?: boolean; // true = "그냥 골라 주세요"를 누른 요청. 방향을 사용자가 고른 말로 알려 주지 않는다(wish.ts SKIP_RULE)
@@ -164,6 +166,16 @@ ${WISH_RULE}
 이유는 반드시 그 번호의 영화 글만 보고 쓴다. 다른 번호 영화의 내용과 섞지 않는다.
 형식: {"message": "...", "ranked": [{"n": 1, "title": "", "pick_reason": "", "skip_reason": ""}]}`;
 
+// 속뜻을 읽은 요청에만 붙는 규칙 (12/26 태오). 낱말이 겹치는 영화가 아니라 인물의 처지가 닮은 영화를 고르고, 어디가 닮았는지를 이유에 쓴다.
+// 가볍게 말한 사람에게 무거운 위로를 건네면 말을 못 알아들은 것이 된다. 그래서 말한 온도에 맞춘다
+const CORE_RULE = `(고르는 기준) 줄거리의 인물이 "문장의 속뜻"과 닮은 처지이거나 그 마음에 필요한 것을 보여 주는 영화를 앞에 둔다. 낱말이나 소재만 겹치는 영화는 뒤에 둔다.
+pick_reason은 이 영화의 인물이나 이야기 가운데 속뜻과 맞닿는 한 가지를 구체적으로 짚어, 그것이 사용자가 고른 말을 어떻게 채우는지 쓴다. 어느 영화에나 붙일 수 있는 말은 쓰지 않는다.
+속뜻을 사용자에게 들춰내거나 단정해 말하지 않는다.`;
+const TONE_LINE = {
+  light: "사용자는 가볍게, 농담 섞어 말했다. message도 같은 온도로 가볍고 다정하게 받는다. 심각하게 위로하지 않는다.",
+  heavy: "사용자는 진지하게 말했다. message는 가볍게 넘기지 않는다.",
+};
+
 // 후보 12편의 글을 읽고 5편을 고르는 데 추론까지 하면 시간이 모자란다(임시 로직과 같은 설정을 쓴다)
 const PICK_EFFORT = process.env.OPENAI_CANDIDATE_EFFORT ?? "none";
 
@@ -187,8 +199,9 @@ export async function pickRanked(input: PickInput, timeoutMs: number): Promise<{
   // 좋았던 영화는 참고만 한다: 지금 감정·원하는 것에 맞는지가 먼저고, 비슷한 후보끼리 견줄 때 결이 닮은 쪽을 앞세운다 (12/3)
   const likedLine = input.liked?.length ? `\n예전에 보고 좋았다고 한 영화: ${input.liked.join(", ")} (지금 마음에 맞는 후보 중 이 영화들과 결이 비슷하면 조금 앞세운다)` : "";
   const read = input.emotionRead !== false;
-  const user = `사용자의 감정: ${read ? `${input.feel} (${input.emotion})` : NO_EMOTION}\n${input.situation ? `사용자의 상황: ${input.situation}\n` : ""}원하는 것: ${input.directionAsk}${input.direction ? wishLines(input.emotion, input.direction, read, input.skipped === true) : ""}${careLine}${likedLine}\n\n후보 목록\n${list}`;
-  const raw = await chatJson<{ message?: unknown; ranked?: unknown }>("rag.pick", PICK_SYSTEM, user, 1300, timeoutMs, PICK_EFFORT);
+  const user = `사용자의 감정: ${read ? `${input.feel} (${input.emotion})` : NO_EMOTION}\n${input.situation ? `사용자의 상황: ${input.situation}\n` : ""}${input.core ? `문장의 속뜻: ${input.core}\n` : ""}원하는 것: ${input.directionAsk}${input.direction ? wishLines(input.emotion, input.direction, read, input.skipped === true) : ""}${careLine}${likedLine}\n\n후보 목록\n${list}`;
+  const system = input.core ? `${PICK_SYSTEM}\n${CORE_RULE}\n${TONE_LINE[input.tone ?? "heavy"]}` : PICK_SYSTEM;
+  const raw = await chatJson<{ message?: unknown; ranked?: unknown }>("rag.pick", system, user, 1300, timeoutMs, PICK_EFFORT);
 
   if (typeof raw.message !== "string" || !Array.isArray(raw.ranked)) throw new AiError("invalid");
   const seen = new Set<number>();
