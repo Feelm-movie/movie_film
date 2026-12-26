@@ -14,6 +14,7 @@ import {
   MAX_PASSED,
   MAX_SHOWN,
   type DirectionId,
+  type EmotionId,
   type OttId,
   type Provider,
   type RecommendSuccess,
@@ -81,6 +82,8 @@ import Result, { type Considered, type Feedback } from "./Result";
 import AskStep, { StepGauge } from "./home/AskStep";
 import {
   UNKNOWN_EMOTION_OF,
+  isSure,
+  sentEmotion,
   type Choice,
   type Read,
 } from "./home/directions";
@@ -229,6 +232,7 @@ export default function HomeShell() {
   // 방향 칩을 고르면 추천을 바로 찾지 않고 영화의 결을 한 번 더 묻는다(12/23 태오). asking = 그때 고른 감정과 방향.
   // moodPick = 그 질문에서 누른 것("skip"은 알아서 골라 주세요). 찾는 중 표시를 누른 줄에 붙이는 데 쓴다
   const [asking, setAsking] = useState<Choice | null>(null);
+  const [fixing, setFixing] = useState(false); // 읽은 감정이 틀려 다른 감정을 고르는 중(12/26)
   const [moodPick, setMoodPick] = useState<MoodId | "skip" | null>(null);
   const [result, setResult] = useState<RecommendSuccess | null>(null);
   // 결과 화면에서 "이 영화로 볼게요"로 바꾼 후보의 영화 ID (태오 시안 11/30). 새 결과가 오면 풀린다
@@ -474,6 +478,7 @@ export default function HomeShell() {
         setRead(null);
         setPending(null);
         setAsking(null);
+        setFixing(false);
         setMoodPick(null);
         setPhase("reading");
       });
@@ -529,6 +534,7 @@ export default function HomeShell() {
         }
         const next: Read = {
           emotion: res.emotion,
+          alt: res.emotion_alt,
           guess: res.direction_guess,
           keywords: res.keywords,
           moods: res.moods,
@@ -537,7 +543,7 @@ export default function HomeShell() {
         track("direction_shown", {
           emotion: next.emotion,
           has_guess: next.guess !== null,
-          emotion_read: true,
+          emotion_read: isSure(next), // 두 감정 사이에서 헷갈려 단정하지 않은 화면도 false
         });
         swap(() => {
           setRead(next);
@@ -747,6 +753,7 @@ export default function HomeShell() {
       setRead(null);
       setPending(null);
       setAsking(null);
+      setFixing(false);
       setMoodPick(null);
       setResult(null);
       setSwapId(null);
@@ -795,13 +802,14 @@ export default function HomeShell() {
       seq.current++;
       inFlight.current = false;
       const depth = historyDepth();
-      // 영화의 결을 묻는 중에 뒤로 가면 입력이 아니라 바로 앞의 방향 칩으로 간다. 방향 고르기 자리를 다시 만들어 둔다
-      if (depth === 0 && phase === "direction" && asking) {
+      // 영화의 결을 묻거나 다른 감정을 고르는 중에 뒤로 가면 입력이 아니라 바로 앞의 방향 칩으로 간다. 방향 고르기 자리를 다시 만들어 둔다
+      if (depth === 0 && phase === "direction" && (asking || fixing)) {
         deepenHistory(1);
         swap(() => {
           setPending(null);
           setSlow(false);
           setAsking(null);
+          setFixing(false);
           setMoodPick(null);
         });
         return;
@@ -814,6 +822,7 @@ export default function HomeShell() {
       swap(() => {
         setPending(null);
         setAsking(null); // 결과에서 뒤로 오면 결 질문이 아니라 방향 칩부터 다시 고른다
+        setFixing(false);
         setMoodPick(null);
         setSlow(false);
         setError(null);
@@ -831,7 +840,7 @@ export default function HomeShell() {
     };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
-  }, [read, result, swap, phase, asking, journal]);
+  }, [read, result, swap, phase, asking, fixing, journal]);
 
   // 오류 화면의 "다시 시도": 실패한 단계를 그대로 다시 한다
   const resend = () => {
@@ -903,9 +912,7 @@ export default function HomeShell() {
     if (!read || pending || asking) return;
     // matched_guess: AI가 강조해 둔 칩을 사용자가 직접 골랐는지. "그냥 골라 주세요"는 고른 것으로 치지 않는다
     // has_guess도 같이 보낸다: 짐작 적중률(matched_guess ÷ AI 짐작이 있었던 선택)을 이 이벤트 하나로 셀 수 있게 (서영 확인, 2026-11-26)
-    const emotion = read.unknown
-      ? (UNKNOWN_EMOTION_OF[direction] ?? read.emotion)
-      : read.emotion;
+    const emotion = sentEmotion(read, direction);
     track("direction_select", {
       emotion,
       direction,
@@ -917,7 +924,7 @@ export default function HomeShell() {
     const choice: Choice = {
       emotion,
       direction,
-      ...(read.unknown ? { emotionRead: false as const } : {}),
+      ...(isSure(read) ? {} : { emotionRead: false as const }),
       ...(isSkip ? { skipped: true as const } : {}),
     };
     // 칩을 직접 골랐으면 영화의 결을 한 번 더 묻는다. "그냥 골라 주세요"는 다 맡긴다는 뜻이라 묻지 않고 바로 찾는다
@@ -964,10 +971,26 @@ export default function HomeShell() {
     swap(() => setAsking(null));
   };
 
-  // "이 감정이 아니에요": 처음 화면으로 돌아가 다시 적게 한다
+  // "이 감정이 아니에요": 쓴 문장은 그대로 두고 감정만 다시 고르게 한다(12/26. 전에는 처음 화면으로 돌아가 문장을 다시 써야 했다)
   const wrongEmotion = () => {
-    if (read) track("emotion_retry", { emotion: read.emotion });
-    reset();
+    if (!read || pending) return;
+    if (isSure(read)) track("emotion_retry", { emotion: read.emotion }); // 단정하지 않은 화면에서 연 것은 틀린 것이 아니다
+    swap(() => setFixing(true));
+  };
+  const chooseEmotion = (emotion: EmotionId) => {
+    if (!read) return;
+    // 읽었던 감정을 다시 누르면 화면만 돌아간다. 바꿨으면 틀린 감정으로 고른 결의 순서는 버린다
+    if (isSure(read) && emotion === read.emotion)
+      return swap(() => setFixing(false));
+    track("direction_shown", {
+      emotion,
+      has_guess: read.guess !== null,
+      emotion_read: false,
+    });
+    swap(() => {
+      setRead({ emotion, guess: read.guess, keywords: read.keywords });
+      setFixing(false);
+    });
   };
 
   // 보러 가기 = 이 영화를 보기로 결정했다는 신호 (핵심 지표). 이동은 링크가 새 창으로 바로 하고, 여기서는 기록만 한다
@@ -1277,6 +1300,7 @@ export default function HomeShell() {
                 <AskStep
                   read={read}
                   asking={asking}
+                  fixing={fixing}
                   pending={pending}
                   moodPick={moodPick}
                   skipped={skipped}
@@ -1285,6 +1309,8 @@ export default function HomeShell() {
                   onMood={chooseMood}
                   onBack={backToDirections}
                   onWrongEmotion={wrongEmotion}
+                  onEmotion={chooseEmotion}
+                  onRewrite={() => reset()}
                 />
               )}
             </div>

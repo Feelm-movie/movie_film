@@ -33,6 +33,8 @@ export type OttId = 'netflix' | 'tving' | 'coupang' | 'disney' | 'wavve' | 'watc
 // 한글(감정 이름·"지금 마음이 ○○" 문구·방향 칩 문구)은 content/copy.ts에 이 ID를 열쇠로 둔다.
 export const EMOTIONS = ['sad', 'tired', 'anxious', 'angry', 'lonely', 'listless', 'excited', 'happy'] as const;
 export type EmotionId = (typeof EMOTIONS)[number];
+/** 기쁜 쪽 감정인지. 나머지는 모두 속상하거나 힘든 쪽이다 */
+export const isJoy = (e: EmotionId) => e === 'happy' || e === 'excited';
 
 // GA direction 값. comfort·thrill은 감정마다 칩 문구가 다르지만 GA에선 하나로 묶고,
 // 필요하면 함께 보내는 emotion으로 나눠 본다(서영 확인). AI에도 감정을 같이 넘겨 뜻을 구분한다.
@@ -170,6 +172,9 @@ export type EmotionSuccess = {
   // null = 4초 안에 못 읽음(시간 초과·AI 오류). 화면은 "한 번만 골라 줄래?"와 감정 목록 칩을 보여주고,
   // 사용자가 고른 감정으로 방향 칩을 이어서 보여준다 (설계 문서 "시간 예산").
   emotion: EmotionId | null;
+  // 웃자고 쓴 글인지 속상한 글인지 가르기 어려울 때만 있는 두 번째 감정(12/26). 언제나 emotion의 반대쪽(isJoy)이다.
+  // 이 값이 있으면 화면은 "지금 마음이 ○○"라고 단정하지 않고, 두 감정의 방향 칩을 섞어 보여 준다
+  emotion_alt?: EmotionId;
   // AI가 문장에서 짐작한 방향. 항상 EMOTION_DIRECTIONS[emotion].options 안의 값이고, 없으면 null.
   // 화면은 이 칩을 미리 강조한다. 감정 없이 바람만 쓴 문장("가볍게 볼 거예요")이면 emotion은 null이고 이 값만 있을 수 있다(12/12).
   direction_guess: DirectionId | null;
@@ -188,7 +193,7 @@ export type RecommendRequest = {
   chip_id?: string;
   my_ott: OttId[];             // 빈 배열 = "상관없어요". 첫 배포부터 서버가 이 OTT로 거름
   emotion: EmotionId;          // ①의 emotion. ①이 null이면 화면이 자리만 채운 값을 넣고 아래 emotion_read를 false로 보낸다
-  // false = 감정을 못 읽었다(emotion은 자리만 채운 값). 서버는 이때 사용자의 감정을 단정해 말하지 않고 고른 방향에만 답한다.
+  // false = 감정을 못 읽었거나(emotion은 자리만 채운 값) 두 감정 사이에서 헷갈렸다(12/26, emotion은 속상한 쪽). 서버는 이때 사용자의 감정을 단정해 말하지 않고 고른 방향에만 답한다.
   // 왜(12/12 태오): "가볍게 볼 거예요" → "그냥 골라 주세요"에 "많이 지치셨겠어요"가 나왔다. 자리 채운 감정(지침)을 AI가 진짜로 읽었다
   emotion_read?: boolean;
   // true = 사용자가 방향 칩을 고르지 않고 "그냥 골라 주세요"를 눌렀다(direction은 화면이 대신 정한 값).
@@ -328,7 +333,7 @@ export const GA_EVENTS = [
   'direction_shown',
   'direction_select',
   'mood_select',       // 방향을 고른 뒤 영화의 결을 고름(12/23). emotion·direction·mood(결 ID, 알아서 골라 주세요면 none)·is_skip
-  'emotion_retry',
+  'emotion_retry',     // 읽은 감정이 틀렸다고 눌러 다른 감정 고르기를 열었다(12/26 전에는 처음 화면으로 돌아갔다)
   'recommend_success',
   'recommend_error',
   'result_view',

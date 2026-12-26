@@ -1,5 +1,5 @@
 import "server-only";
-import { DIRECTIONS, EMOTIONS, MOODS, type DirectionId, type EmotionId, type EmotionSuccess, type MoodId } from "@/types/api";
+import { DIRECTIONS, EMOTIONS, isJoy, MOODS, type DirectionId, type EmotionId, type EmotionSuccess, type MoodId } from "@/types/api";
 import { AiError, BudgetError, chatJson } from "./openai";
 
 // 감정 읽기 (임시 로직: LLM이 직접 판단).
@@ -47,15 +47,16 @@ emotion: mind에 가장 가까운 감정 하나: ${EMOTIONS.join(", ")}
 - 정말 좋은 일이나 우스운 일을 겪었으면 happy나 excited다. 좋은 일을 억지로 어둡게 읽지 않는다. 걱정거리가 적혀 있지 않으면 두근거림이나 기다림은 anxious가 아니라 excited다.
 - 혼자여서 벌어진 일이나 남들과 견주어 혼자 남은 느낌이면 lonely.
 - 처지도 감정도 없이 보고 싶은 영화만 적었으면 mind는 "", emotion은 null.
+alt: 이 글을 다르게 읽을 여지가 클 때만 쓰는 두 번째 감정. 웃자고 들려준 이야기인지 속상해서 한 이야기인지 글만으로 가르기 어려우면, emotion이 속상한 쪽일 때는 happy를, 기쁜 쪽일 때는 속상한 쪽 감정을 적는다. 사정이나 감정 낱말로 한쪽이 드러나면 null. 대부분은 null이다.
 direction_guess: 사용자가 영화로 "바라는 것"이다. 바란다고 직접 말했을 때만 아래 10개 중 하나를 고르고, 말하지 않았으면 null. 지금 감정과 따로 읽는다. emotion이 null이어도 바라는 것을 말했으면 고른다. 우습다, 웃었다처럼 이미 일어난 일은 바라는 것이 아니다.
 ${DIRECTIONS.map((d) => `- ${d}: ${DIRECTION_MEANING[d]}`).join("\n")}
 key: 이 사연에서 마음이 가장 잘 드러나는 대목 하나를 원문에서 글자 그대로 옮긴다. 2~14자, 문장 전체를 옮기지 않는다. 감정 낱말보다 사정이 드러나는 대목을 먼저 고르고, 사정이 없으면 감정 낱말을 고른다. 때나 장소, 남이 한 말만 옮기지 말고 이 사람에게 벌어진 일이나 이 사람이 한 행동, 느낀 마음이 들어가야 한다. emotion이 null이면 "".
 moods: 이 사람에게 지금 권하고 싶은 영화의 결을 어울리는 순서대로 5개. 위로가 필요한 처지인지, 털어 내고 싶은 처지인지, 더 누리고 싶은 처지인지에 따라 순서가 달라야 한다. calm, warm, cheerful은 누구에게나 무난하므로 이 사연이라서 어울릴 때만 앞에 두고, 나머지 여섯도 똑같이 따져 본다. 무겁거나 서늘한 결은 이 사람이 견딜 만할 때만 넣는다.
 ${MOODS.map((m) => `- ${m}: ${MOOD_MEANING[m]}`).join("\n")}
 crisis: 스스로를 해치거나 삶을 끝내려는 뜻, 자신이 없어지기를 바라는 뜻이 보일 때만 true. 과장된 말버릇이나, 일을 그만두고 어디론가 떠나고 싶다는 말은 false.
-형식: {"mind": "", "emotion": "sad"|...|null, "direction_guess": "cry"|...|null, "key": "", "moods": ["warm", ...], "crisis": false}`;
+형식: {"mind": "", "emotion": "sad"|...|null, "alt": null, "direction_guess": "cry"|...|null, "key": "", "moods": ["warm", ...], "crisis": false}`;
 
-type Raw = { emotion?: unknown; direction_guess?: unknown; key?: unknown; moods?: unknown; crisis?: unknown };
+type Raw = { emotion?: unknown; alt?: unknown; direction_guess?: unknown; key?: unknown; moods?: unknown; crisis?: unknown };
 
 export type EmotionRead = EmotionSuccess | { ok: true; crisis: true };
 
@@ -85,5 +86,7 @@ export async function readEmotion(text: string, skipCrisis = false): Promise<Emo
   // 밑줄 표시용이라 문장에 글자 그대로 있는 대목만 남긴다 (AI가 고쳐 쓴 말 차단). 너무 길면 밑줄이 아무것도 짚지 못하므로 버린다
   const key = typeof raw.key === "string" ? raw.key.trim().replace(/[.,!?~…]+$/, "") : "";
   const keywords = key.length > 0 && key.length <= KEY_MAX && text.includes(key) ? [key] : [];
-  return { ok: true, emotion, direction_guess: guess, keywords, moods };
+  // 기쁜 쪽과 속상한 쪽 사이에서 헷갈릴 때만 두 번째 감정을 보낸다. 외로움과 슬픔처럼 이웃한 감정은 단정해도 엉뚱하게 들리지 않는다
+  const alt = EMOTIONS.includes(raw.alt as EmotionId) && isJoy(raw.alt as EmotionId) !== isJoy(emotion) ? { emotion_alt: raw.alt as EmotionId } : {};
+  return { ok: true, emotion, ...alt, direction_guess: guess, keywords, moods };
 }
