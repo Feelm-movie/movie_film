@@ -1,10 +1,18 @@
 import type { CSSProperties } from "react";
 import { copy } from "@/content/copy";
-import { MOODS_SHOWN, moodsOf, type DirectionId, type MoodId } from "@/types/api";
+import {
+  EMOTIONS,
+  MOODS_SHOWN,
+  moodsOf,
+  type DirectionId,
+  type EmotionId,
+  type MoodId,
+} from "@/types/api";
 import FaceIcon from "../FaceIcon";
 import {
   defaultOf,
   directionsOf,
+  isSure,
   labelOf,
   type Choice,
   type Read,
@@ -24,6 +32,9 @@ const WAIT_SHIFT: CSSProperties = {
 // 12/10 Figma "수정 / 2 방향 고르기": 왼쪽 정렬 목록 줄, 높이 52, 모서리 14, 흰 글자. 강조(AI가 짐작한 방향, 방금 고른 방향)는 면을 그대로 두고 앰버 선 1.5만
 const dirRow =
   "home-press relative flex h-13 w-full cursor-pointer items-center gap-2 rounded-[14px] border-[1.5px] bg-surface px-4 text-left text-sm text-ink";
+
+const bottomLink =
+  "mx-auto mt-auto min-h-11 cursor-pointer px-3 text-xs text-ink-muted underline underline-offset-4 hover:text-ink lg:mt-6";
 
 /** 남은 단계 게이지 (12/23 태오): "질문이 더 있나?" 하고 불안하지 않게, 한 줄 → 방향 → 결 세 칸 중 어디인지 보여 준다. step = 찬 칸 수, 0이면 숨긴다 */
 export function StepGauge({ step }: { step: number }) {
@@ -65,6 +76,7 @@ function Dots({ at }: { at: string }) {
 export default function AskStep({
   read,
   asking,
+  fixing,
   pending,
   moodPick,
   skipped,
@@ -73,9 +85,12 @@ export default function AskStep({
   onMood,
   onBack,
   onWrongEmotion,
+  onEmotion,
+  onRewrite,
 }: {
   read: Read;
   asking: Choice | null; // 결을 묻는 중이면 그때 고른 방향, 아니면 방향 칩을 보여 준다
+  fixing: boolean; // 읽은 감정이 틀려 다른 감정을 고르는 중
   pending: DirectionId | null; // 추천을 기다리는 중이면 고른 방향
   moodPick: MoodId | "skip" | null;
   skipped: boolean; // "그냥 골라 주세요"를 눌렀는지
@@ -84,7 +99,44 @@ export default function AskStep({
   onMood: (mood: MoodId | null) => void;
   onBack: () => void;
   onWrongEmotion: () => void;
+  onEmotion: (emotion: EmotionId) => void;
+  onRewrite: () => void;
 }) {
+  if (fixing)
+    return (
+      <>
+        {/* 다른 감정 고르기 (12/26 태오): 쓴 문장은 그대로 두고 감정만 바꾼다. 읽었던 감정은 앰버 선으로 보여 주고, 다시 누르면 그대로 돌아간다 */}
+        <p
+          id="fix-q"
+          className="home-rise mt-5 text-center font-serif text-xl leading-8 text-balance break-keep"
+        >
+          {copy.direction.fix.question}
+        </p>
+        <ul aria-labelledby="fix-q" className="mt-6 grid grid-cols-2 gap-2">
+          {EMOTIONS.map((emotion, i) => (
+            <li
+              key={emotion}
+              className="home-rise"
+              style={delay(0.08 + i * 0.03)}
+            >
+              <button
+                type="button"
+                onClick={() => onEmotion(emotion)}
+                aria-current={
+                  (isSure(read) && read.emotion === emotion) || undefined
+                }
+                className={`${dirRow} justify-center ${isSure(read) && read.emotion === emotion ? "border-amber" : "border-transparent hover:border-white/15"}`}
+              >
+                {copy.direction.fix.labels[emotion]}
+              </button>
+            </li>
+          ))}
+        </ul>
+        <button type="button" onClick={onRewrite} className={bottomLink}>
+          {copy.direction.fix.rewrite}
+        </button>
+      </>
+    );
   return (
     <>
       {asking ? (
@@ -153,9 +205,9 @@ export default function AskStep({
       ) : (
         <>
           {/* 감정 방향 한 번 묻기 (v1 시안). 읽은 감정을 말해 주고, 그 감정에 맞는 방향 칩을 보여 준다 */}
-          {/* 감정을 못 읽었으면 "지금 마음이 ○○" 줄 없이 질문이 제목 자리에 온다 */}
+          {/* 감정을 못 읽었거나 두 감정 사이에서 헷갈리면 "지금 마음이 ○○" 줄 없이 질문이 제목 자리에 온다 */}
           <div className="home-rise mt-5 text-center">
-            {read.unknown ? (
+            {!isSure(read) ? (
               <p id="dir-q" className="font-serif text-xl leading-8">
                 {copy.direction.question}
               </p>
@@ -250,9 +302,13 @@ export default function AskStep({
         <button
           type="button"
           onClick={asking ? onBack : onWrongEmotion}
-          className="mx-auto mt-auto min-h-11 cursor-pointer px-3 text-xs text-ink-muted underline underline-offset-4 hover:text-ink lg:mt-6"
+          className={bottomLink}
         >
-          {asking ? copy.direction.mood.back : copy.direction.notThis}
+          {asking
+            ? copy.direction.mood.back
+            : isSure(read)
+              ? copy.direction.notThis
+              : copy.direction.fix.open}
         </button>
       )}
     </>

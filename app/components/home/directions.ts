@@ -1,6 +1,7 @@
 import { copy } from "@/content/copy";
 import {
   EMOTION_DIRECTIONS,
+  isJoy,
   UNKNOWN_DIRECTIONS,
   directionOptions,
   type DirectionId,
@@ -15,6 +16,7 @@ import {
 // 이때 emotion은 자리만 채운 값이고, 실제로 보내는 감정은 고른 방향에 맞춰 UNKNOWN_EMOTION_OF에서 정한다
 export type Read = {
   emotion: EmotionId;
+  alt?: EmotionId; // 웃자고 쓴 글인지 속상한 글인지 헷갈릴 때의 두 번째 감정(12/26). 있으면 감정을 단정해 말하지 않는다
   guess: DirectionId | null;
   keywords: string[];
   moods?: MoodId[];
@@ -29,22 +31,55 @@ export const UNKNOWN_EMOTION_OF: Partial<Record<DirectionId, EmotionId>> = {
 };
 // 문장에서 읽은 바람(guess)이 그 감정의 칩 목록에 없으면 맨 앞에 칩을 하나 더한다(설계 v2: "외로운데 힘 나는 영화"에 힘 얻기 칩이 없던 문제)
 export const directionsOf = (r: Read): DirectionId[] => {
-  const options = directionOptions(r.emotion, !r.unknown);
+  const options = r.alt
+    ? mixed(r.emotion, r.alt)
+    : directionOptions(r.emotion, !r.unknown);
   return r.guess && !options.includes(r.guess)
     ? [r.guess, ...options]
     : options;
 };
+// 두 감정 사이에서 헷갈릴 때의 칩 넷: 두 감정에 다 있는 칩을 먼저 두고, 양쪽 칩을 번갈아 채운다.
+// 기쁜 쪽에서는 웃기를 먼저 꺼낸다(웃자고 쓴 글이면 바로 고를 수 있게)
+const MIXED_MAX = 4;
+function mixed(a: EmotionId, b: EmotionId): DirectionId[] {
+  const byNeed = (e: EmotionId) => {
+    const { options, default: first } = EMOTION_DIRECTIONS[e];
+    return [...new Set<DirectionId>([isJoy(e) ? "laugh" : first, ...options])];
+  };
+  const [x, y] = [byNeed(a), byNeed(b)];
+  const both = x.filter((d) => y.includes(d));
+  const turns = x.flatMap((d, i) => (y[i] ? [d, y[i]] : [d]));
+  return [...new Set([...both, ...turns, ...y])].slice(0, MIXED_MAX);
+}
+/** 감정을 단정해 말해도 되는지. 못 읽었거나 두 감정 사이에서 헷갈리면 false */
+export const isSure = (r: Read) => !r.unknown && !r.alt;
 export const defaultOf = (r: Read) =>
-  r.unknown ? UNKNOWN_DIRECTIONS[0] : EMOTION_DIRECTIONS[r.emotion].default;
+  r.unknown
+    ? UNKNOWN_DIRECTIONS[0]
+    : r.alt
+      ? mixed(r.emotion, r.alt)[0]
+      : EMOTION_DIRECTIONS[r.emotion].default;
 export const labelOf = (r: Read, dir: DirectionId) =>
   r.unknown
     ? ((copy.direction.unknownLabels as Partial<Record<DirectionId, string>>)[
         dir
       ] ?? copy.direction.anyLabels[dir])
-    : ((
-        copy.direction.labels[r.emotion] as Partial<Record<DirectionId, string>>
-      )[dir] ?? copy.direction.anyLabels[dir]);
-// emotionRead: false = 감정을 못 읽어 emotion이 자리만 채운 값. 서버에 그대로 알려, 건네는 말이 감정을 단정하지 않게 한다(12/12)
+    : r.alt
+      ? copy.direction.anyLabels[dir]
+      : ((
+          copy.direction.labels[r.emotion] as Partial<
+            Record<DirectionId, string>
+          >
+        )[dir] ?? copy.direction.anyLabels[dir]);
+// 추천에 보낼 감정. 헷갈릴 때는 속상한 쪽을 보낸다: 서버가 이 값으로 아픈 장면이 있는 영화를 거르므로, 틀리더라도 조심하는 쪽이 낫다
+// (emotion_read: false를 함께 보내므로 건네는 말에는 쓰이지 않는다)
+export const sentEmotion = (r: Read, dir: DirectionId): EmotionId =>
+  r.unknown
+    ? (UNKNOWN_EMOTION_OF[dir] ?? r.emotion)
+    : r.alt && isJoy(r.emotion)
+      ? r.alt
+      : r.emotion;
+// emotionRead: false = 감정을 못 읽었거나(emotion은 자리만 채운 값) 두 감정 사이에서 헷갈린 요청. 서버에 그대로 알려, 건네는 말이 감정을 단정하지 않게 한다(12/12)
 // skipped: true = "그냥 골라 주세요"로 정해진 방향. 서버에 알려, 건네는 말이 사용자가 그 방향을 고른 것처럼 말하지 않게 한다(12/12)
 export type Choice = {
   emotion: EmotionId;

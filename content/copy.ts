@@ -399,6 +399,22 @@ export const copy = {
     } satisfies Record<EmotionId, Partial<Record<DirectionId, string>>>,
     skip: "그냥 골라 주세요",
     notThis: "이 감정이 아니에요",
+    // 다른 감정 고르기 (12/26 태오): 틀리게 읽었을 때 문장을 다시 쓰지 않고 감정만 바꾼다
+    fix: {
+      open: "감정을 직접 고를게요", // 감정을 단정하지 않은 화면에서 "이 감정이 아니에요" 자리에 온다
+      question: "지금 마음에 가까운 걸 골라 주세요",
+      labels: {
+        sad: "슬퍼요",
+        tired: "지쳤어요",
+        anxious: "불안해요",
+        angry: "화가 나요",
+        lonely: "외로워요",
+        listless: "축 처져요",
+        excited: "설레요",
+        happy: "기뻐요",
+      } satisfies Record<EmotionId, string>,
+      rewrite: "문장을 다시 쓸게요",
+    },
     // 남은 단계 게이지를 스크린리더로 읽어 주는 말 (화면에는 막대만 보인다)
     stepsLabel: "추천까지 남은 단계",
     stepsText: (now: number, all: number) => `${all}단계 중 ${now}단계`,
