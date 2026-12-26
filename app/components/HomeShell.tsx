@@ -194,7 +194,7 @@ const deepenHistory = (depth: number) => {
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-// 문장에서 읽은 감정 단어에만 밑줄을 긋는다 (v1 시안). 서버가 문장에 실제로 있는 단어만 보내 준다
+// 문장에서 읽은 대목에만 밑줄을 긋는다 (v1 시안). 서버가 문장에 실제로 있는 말만 보내 준다
 function Underlined({ text, words }: { text: string; words: string[] }) {
   const hit = words
     .map((w) => ({ w, at: text.indexOf(w) }))
@@ -441,7 +441,7 @@ export default function HomeShell() {
     [swap],
   );
 
-  // ① 감정 읽기. 문장을 보내면 서버가 감정·짐작한 방향·감정 단어를 돌려준다. 위기 확인도 여기서 한다
+  // ① 감정 읽기. 문장을 보내면 서버가 감정·짐작한 방향·밑줄 그을 대목, 어울리는 결을 돌려준다. 위기 확인도 여기서 한다
   const readEmotion = useCallback(
     // afterCrisis: 위기 안내에서 "영화 추천 계속 볼게요"를 눌러 같은 문장을 이어서 보내는 경우
     async (
@@ -520,6 +520,7 @@ export default function HomeShell() {
               emotion: UNKNOWN_EMOTION_OF.rest!,
               guess: res.direction_guess,
               keywords: [],
+              moods: res.moods,
               unknown: true,
             });
             setPhase("direction");
@@ -530,6 +531,7 @@ export default function HomeShell() {
           emotion: res.emotion,
           guess: res.direction_guess,
           keywords: res.keywords,
+          moods: res.moods,
         };
         // emotion_read: AI가 감정을 읽었으면 true, 못 읽어서 사용자가 직접 골랐으면 false (서영 확인, 2026-11-26)
         track("direction_shown", {
@@ -1248,7 +1250,7 @@ export default function HomeShell() {
             phase === "finding" ||
             phase === "direction") && (
             <div className="flex flex-1 flex-col px-4 pb-6">
-              {/* 사용자가 한 말. 읽은 감정 단어에는 밑줄을 긋는다 */}
+              {/* 사용자가 한 말. 마음이 드러나는 대목에는 밑줄을 긋는다 */}
               <p className="mx-auto mt-4 max-w-[320px] text-center text-base leading-relaxed text-ink-muted">
                 “
                 <Underlined

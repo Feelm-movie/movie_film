@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { DIRECTIONS, DIRECTION_MOODS } from "../types/api";
+import { DIRECTIONS, DIRECTION_MOODS, moodsOf } from "../types/api";
 import { SENTENCE, copy, mockApi, overflowsSideways, retryCard, send, skipButton } from "./helpers";
 
 // 영화의 결 한 번 더 묻기 (12/23 태오): 방향 칩을 고르면 바로 찾지 않고, 고른 문장을 받아 준 뒤 결을 묻는다.
@@ -16,7 +16,7 @@ test.describe("영화의 결 한 번 더 묻기", () => {
 
     await expect(page.getByText("아무 생각 없이 쉬고 싶으시군요.")).toBeVisible();
     await expect(page.getByText(mood.question)).toBeVisible();
-    for (const id of DIRECTION_MOODS.rest) await expect(page.getByRole("button", { name: mood.labels[id] })).toBeVisible();
+    for (const id of moodsOf("rest")) await expect(page.getByRole("button", { name: mood.labels[id] })).toBeVisible();
     await expect(page.getByRole("button", { name: mood.skip })).toBeVisible();
     // 방향 칩과 "이 감정이 아니에요"는 물러나고, 결을 고르기 전에는 추천을 요청하지 않는다
     await expect(page.getByRole("button", { name: copy.direction.labels.tired.energy })).toHaveCount(0);
@@ -37,6 +37,21 @@ test.describe("영화의 결 한 번 더 묻기", () => {
     await page.getByRole("button", { name: mood.skip }).click();
     await expect(retryCard(page)).toBeVisible();
     expect(calls.recommend).toEqual([{ text: SENTENCE, my_ott: [], emotion: "tired", direction: "rest" }]);
+  });
+
+  test("서버가 사연을 읽어 결의 순서를 보내면, 그 방향에 맞는 결 세 개를 그 순서로 보여 준다", async ({ page }) => {
+    const calls = await mockApi(page, {
+      emotion: { ok: true, emotion: "lonely", direction_guess: null, keywords: ["지쳤"], moods: ["cheerful", "warm", "heavy", "eerie"] },
+    });
+    await page.goto("/");
+    await send(page);
+    await page.getByRole("button", { name: copy.direction.labels.lonely.laugh }).click();
+    const rows = page.getByRole("list", { name: mood.question }).getByRole("button");
+    // 유쾌함은 웃기에서 가르는 뜻이 없고 오싹함은 웃기에 맞지 않아 빠지고, 모자란 자리는 기본값이 채운다
+    await expect(rows).toHaveText([mood.labels.warm, mood.labels.heavy, mood.labels.flutter, mood.skip]);
+    await page.getByRole("button", { name: mood.labels.heavy }).click();
+    await expect(retryCard(page)).toBeVisible();
+    expect(calls.recommend[0]).toMatchObject({ emotion: "lonely", direction: "laugh", mood: "heavy" });
   });
 
   test('"그냥 골라 주세요"는 다 맡긴다는 뜻이라 결을 묻지 않고 바로 찾는다', async ({ page }) => {

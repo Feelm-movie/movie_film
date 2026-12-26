@@ -1,6 +1,6 @@
 import type { CSSProperties } from "react";
 import { copy } from "@/content/copy";
-import { DIRECTION_MOODS, type DirectionId, type MoodId } from "@/types/api";
+import { MOODS_SHOWN, moodsOf, type DirectionId, type MoodId } from "@/types/api";
 import FaceIcon from "../FaceIcon";
 import {
   defaultOf,
@@ -89,7 +89,7 @@ export default function AskStep({
     <>
       {asking ? (
         <>
-          {/* 영화의 결 한 번 더 묻기 (12/23 태오). 고른 칩의 문장을 받아 주고, 그 방향에 어울리는 결 세 가지를 보여 준다 */}
+          {/* 영화의 결 한 번 더 묻기 (12/23 태오). 고른 칩의 문장을 받아 주고, 그 방향 안에서 사연에 어울리는 결 세 가지를 보여 준다 */}
           <div className="home-rise mt-5 text-center">
             <p className="text-balance font-serif text-xl leading-8">
               {copy.direction.mood.echo(labelOf(read, asking.direction))}
@@ -102,7 +102,7 @@ export default function AskStep({
             aria-labelledby="mood-q"
             className="mt-6 flex flex-col items-stretch gap-2"
           >
-            {DIRECTION_MOODS[asking.direction].map((mood, i) => {
+            {moodsOf(asking.direction, read.moods).map((mood, i) => {
               const on = pending !== null && moodPick === mood;
               return (
                 <li
@@ -132,7 +132,7 @@ export default function AskStep({
               <li
                 className="home-rise"
                 style={delay(
-                  0.08 + DIRECTION_MOODS[asking.direction].length * 0.06,
+                  0.08 + MOODS_SHOWN * 0.06,
                 )}
               >
                 <button
