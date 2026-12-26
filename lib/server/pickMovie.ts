@@ -235,9 +235,11 @@ export async function pickMovie(req: RecommendRequest, coldStart: boolean, start
   if (Date.now() > deadline) return { ok: false, error: "timeout" };
 
   // "상관없어요"(빈 배열)면 OTT로 거르지 않는다. 내 OTT에 없으면 국내 OTT 어디든 있는 영화로 넓힌다(조건 풀기 2단계).
-  const mine = (m: Checked) => req.my_ott.length === 0 || m.info.providers.some((p) => req.my_ott.includes(p.id));
+  const mine = (m: Checked) => req.my_ott.length === 0 || m.info.providers.some((p) => !p.paid && req.my_ott.includes(p.id));
   // AI 1등을 그대로 쓰지 않고 위쪽 몇 편 중 무작위로 고른다(같은 영화만 나오는 문제, variety.ts)
-  const onAnyOtt = (m: Checked) => m.info.providers.length > 0;
+  // 구독으로 볼 수 있는 곳만 센다. 따로 결제해야 하는 영화(paid)는 구독 영화를 하나도 못 고를 때만 쓴다(12/26 태오: 구독이 먼저)
+  const onAnyOtt = (m: Checked) => m.info.providers.some((p) => !p.paid);
+  const onPaid = (m: Checked) => m.info.providers.length > 0;
   // RAG는 AI의 1위(조건을 통과한 첫 영화)를 그대로 추천한다. "고민 끝에 4편을 떨어뜨리는" 연출과 실제가 같도록(11/30 동훈 결정). 탈락 이유는 고른 방향에 비춰 쓴다(ragAi.ts).
   // 다양성은 검색 단계의 "위쪽 30편 중 12편 무작위 뽑기"가 맡는다. 임시 로직은 지금처럼 위쪽 3편 중 무작위
   // 예전 엔진은 고른 OTT 안에서만 추천한다(다른 OTT로 넓히지 않음, 12/2 태오). 후보도 이미 고른 OTT로 좁혀 왔다(localEngine.ts)
@@ -249,7 +251,7 @@ export async function pickMovie(req: RecommendRequest, coldStart: boolean, start
   const back = reallowOldest(fresh.filter(strict).length, all.filter((m) => m.old && strict(m)), (m) => m.info.id, seenOrder, 1 + REJECTS);
   const unique = [...fresh, ...back];
   const rnd = rag?.kind === "ok" ? () => 0 : undefined;
-  const chosen = pickOne(fresh, strict, widen, rnd) ?? pickOne(back, strict, widen, rnd);
+  const chosen = pickOne(fresh, strict, widen, rnd) ?? pickOne(back, strict, widen, rnd) ?? (req.my_ott.length ? undefined : pickOne(fresh, onPaid, onPaid, rnd));
   // 고를 영화가 없을 때: 확인하지 못한 후보가 있었다면 TMDB 장애라 "볼 수 있는 곳 없음"이 아니다. 다시 해 볼 수 있게 timeout으로 답한다
   if (!chosen) return { ok: false, error: tmdbFailed ? "timeout" : "no_provider" };
 
@@ -260,7 +262,7 @@ export async function pickMovie(req: RecommendRequest, coldStart: boolean, start
   // 확인된 영화만 쓰므로 포스터가 항상 있다. 모자라면 있는 만큼만(0편이면 화면이 연출을 건너뜀).
   const chosenOnMyOtt = mine(chosen);
   // 고른 OTT에 있는 후보를 먼저 채우고, 모자라면 없는 후보로 채운다(myOttFirst)
-  // movie: 결과 화면에서 이 후보로 바꿀 때 쓰는 정보. 보러 가기 주소는 검색·TMDB 링크 그대로다(앱 상세 주소는 추천작만 찾는다)
+  // movie: 결과 화면에서 이 후보로 바꿀 때 쓰는 정보. 보러 가기 주소도 추천작과 똑같이 붙는다(tmdb.ts movieInfo)
   // 추천작이 고른 OTT에 있으면 고른 OTT에 없는 후보는 아예 보여 주지 않는다. "고른 OTT에는 없어요"가 보이면
   // "그럼 왜 후보에 넣었지?"가 된다(12/2 태오). 그래서 후보가 4편보다 적을 수 있다(화면은 있는 만큼만 보여 준다)
   const others = unique.filter((m) => m !== chosen && (!chosenOnMyOtt || mine(m)));
@@ -277,8 +279,8 @@ export async function pickMovie(req: RecommendRequest, coldStart: boolean, start
         id: m.info.id,
         title: m.info.title,
         poster_path: m.info.poster_path,
-        reason: rejectReason(m.c.skip_reason, m.info.providers, req.my_ott, chosenOnMyOtt),
-        movie: { ...info, reason: m.c.pick_reason, providers: info.providers.map((p) => ({ ...p, is_my_ott: req.my_ott.includes(p.id) })) },
+        reason: rejectReason(m.c.skip_reason, m.info.providers.filter((p) => !p.paid), req.my_ott, chosenOnMyOtt),
+        movie: { ...info, reason: m.c.pick_reason, providers: info.providers.map((p) => ({ ...p, is_my_ott: !p.paid && req.my_ott.includes(p.id) })) },
       };
     });
 
@@ -292,7 +294,7 @@ export async function pickMovie(req: RecommendRequest, coldStart: boolean, start
   for (const r of rejects) if (r.movie) Object.assign(r.movie, withComments(r.id));
   const providers = movie.providers.map((p) => ({
     ...p,
-    is_my_ott: req.my_ott.includes(p.id),
+    is_my_ott: !p.paid && req.my_ott.includes(p.id), // 따로 결제해야 하면 내 OTT로 치지 않는다
   }));
   return {
     ok: true,

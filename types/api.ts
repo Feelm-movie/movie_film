@@ -123,6 +123,7 @@ export type Provider = {
   url: string;                 // 보러 가기 주소. 서버가 정해진 OTT 주소 형식 안에서만 만듦
   link_type: 'play' | 'search' | 'detail' | 'tmdb'; // GA ott_click의 link_type
   is_my_ott: boolean;
+  paid?: true;                 // 구독으로는 못 보고 따로 결제(구매, 대여)해야 볼 수 있는 곳. 내 OTT로 치지 않는다
 };
 
 // ── v0 추천 응답 ──────────────────────────────────────────
