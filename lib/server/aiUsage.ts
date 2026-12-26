@@ -19,6 +19,7 @@ export const USAGE_PREFIX = "[ai-usage]";
 export type AiCallName =
   | "emotion.read" // 감정 읽기 (readEmotion.ts)
   | "rag.split" // 문장 나누기 (ragAi.ts splitText)
+  | "rag.subtext" // 문장의 속뜻과 어울리는 영화 떠올리기 (subtext.ts)
   | "rag.pick" // 후보 중 영화 고르기 (ragAi.ts pickRanked)
   | "pick.fallback" // 임시 로직: AI가 기억으로 후보를 낸다 (pickMovie.ts)
   | "embed.local" // 예전 엔진의 문장 임베딩 (localEngine.ts, OpenAI)
