@@ -3,7 +3,7 @@
 // PC와, 파일 공유를 못 하는 브라우저에서는 내려받는다.
 export type ExportResult = "shared" | "saved" | "cancelled";
 
-const download = (file: File) => {
+export const download = (file: File) => {
   const url = URL.createObjectURL(file);
   const a = document.createElement("a");
   a.href = url;

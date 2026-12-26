@@ -490,7 +490,7 @@
 .ja-links .jr-link { min-height: 44px; }
 .ja-month:focus-visible, .ja-head:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: -2px; }
 /* 기록 지우기 (12/24 태오): 누른 자리 아래에서 한 번 묻는다. 책장에서는 들어 올린 포스터 아래, 화면 맨 아래에서 묻는다 */
-.jr-link-erase { margin-left: 18px; }
+.jr-link-next { margin-left: 18px; }
 .jr-erase-box { padding: 12px 2px 8px; }
 .jr-erase-box p { max-width: 34em; font-family: var(--font-sans, inherit); font-size: 14px; line-height: 1.6; color: var(--ink); word-break: keep-all; }
 .jr-erase-actions { display: flex; gap: 4px; margin-top: 10px; }

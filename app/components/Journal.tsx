@@ -82,6 +82,7 @@ import {
   type ArchiveView,
 } from "@/lib/client/archiveView";
 import EraseAsk from "./EraseAsk";
+import RecordImageDialog from "./RecordImageDialog";
 import JournalArchive from "./JournalArchive";
 import TypeSheet from "./TypeSheet";
 import ShelfScene, { type ShelfPoster } from "./ShelfScene";
@@ -657,6 +658,7 @@ export default function Journal({
       );
   };
   const paperErasing = useRef(false);
+  const [imageOf, setImageOf] = useState<JournalPage | null>(null); // 이미지로 만들 장
 
   const shelfPosters: ShelfPoster[] = [];
   for (const m of drawer) {
@@ -814,6 +816,7 @@ export default function Journal({
           onExport={exportFile}
           eraseText={eraseText}
           onErase={eraseArchived}
+          onImage={setImageOf}
           onEdit={(p) => {
             startWrite(p);
             toPaper(p);
@@ -1125,12 +1128,24 @@ export default function Journal({
                                   ? j.edit
                                   : j.write}
                             </button>
+                            {p.note && (
+                              <button
+                                type="button"
+                                className="jr-link jr-link-next home-press"
+                                onClick={() => {
+                                  haptic("tap");
+                                  setImageOf(p);
+                                }}
+                              >
+                                {j.image}
+                              </button>
+                            )}
                             {/* 아직 아무것도 남지 않은 오늘 종이에는 지울 것이 없다 */}
                             {saved.includes(p) && (
                               <>
                                 <button
                                   type="button"
-                                  className="jr-link jr-link-erase home-press"
+                                  className="jr-link jr-link-next home-press"
                                   aria-expanded={askErase === p.id}
                                   onClick={() => {
                                     haptic("tap");
@@ -1337,6 +1352,7 @@ export default function Journal({
           </div>
         </>
       )}
+      <RecordImageDialog page={imageOf} onClose={() => setImageOf(null)} />
     </div>,
     document.body, // 탭을 눌러야 열리므로 브라우저에서만 그려진다
   );
