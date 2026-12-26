@@ -69,6 +69,22 @@
 .tab-lift::after { content: ""; position: absolute; inset: 100% 0 auto; height: var(--tabbar-h); background: var(--color-bg); }
 :root[data-tabbar="hidden"] .tab-lift { bottom: env(safe-area-inset-bottom); transition: bottom 0.2s cubic-bezier(0.23, 1, 0.32, 1); }
 
+/* 아이패드의 결과 화면: 탭 바가 버튼을 그냥 덮지 않게 바닥을 바탕색으로 옅게 가린다. 탭 바와 함께 사라진다.
+   폰은 "보러 가기" 막대가 바탕을 덮고 있어서 필요 없다 */
+@media (min-width: 1024px) and (pointer: coarse) {
+  .home-root:has(> main[data-tabhide])::after {
+    content: "";
+    position: absolute;
+    inset: auto 0 0 calc(50vw - min(540px, 50vw - 50px) + 354px); /* 오른쪽 단만. 왼쪽 단의 "보러 가기"는 가리지 않는다 */
+    z-index: 11;
+    height: calc(var(--tabbar-h) + 32px);
+    background: linear-gradient(to top, var(--color-bg) 68%, transparent);
+    pointer-events: none;
+    transition: opacity 0.32s ease-out;
+  }
+  :root[data-tabbar="hidden"] .home-root:has(> main[data-tabhide])::after { opacity: 0; transition-duration: 0.2s; }
+}
+
 @media (min-width: 1024px) and (pointer: fine), (min-width: 1024px) and (pointer: none) {
   :root { --tabbar-h: 0px; }
   .tabbar,
