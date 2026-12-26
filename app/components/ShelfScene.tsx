@@ -712,6 +712,18 @@ export default function ShelfScene({
       const restTarget = new THREE.Vector3(0, meta.shelf.h * 0.6, 0);
       const pose = { pos: new THREE.Vector3(), tgt: new THREE.Vector3() };
       let shelfIdx = firstShelf.current;
+      // 위에 얹힌 글(여는 말)과 아래 탭 막대가 차지하는 높이. 화면 크기가 바뀔 때만 다시 잰다
+      // (여는 말이 고르라는 말로 바뀔 때 다시 재면 카메라가 튄다. 글이 없는 살펴보기에서는 마지막 값을 쓴다)
+      const room = { top: 0, bottom: 0 };
+      const measure = () => {
+        const box = el.getBoundingClientRect();
+        const title = el.parentElement?.querySelector(".tp-shelf-title");
+        if (title) room.top = title.getBoundingClientRect().bottom - box.top;
+        const jr = el.closest(".jr");
+        const bar = jr ? parseFloat(getComputedStyle(jr).paddingBottom) : 0;
+        room.bottom = (bar || 0) + Math.min(28, Math.max(14, box.height * 0.03));
+      };
+      const LAMP_TOP = meta.lamp[1] + 0.08; // 책장 위에서 가장 높은 것은 스탠드 갓이다
       const rest = () => {
         const a = camera.aspect;
         const wide = a > 1;
@@ -722,7 +734,16 @@ export default function ShelfScene({
           ) * 1.02;
         const tgt = restTarget.clone();
         tgt.x += DX * shelfIdx;
-        return { pos: tgt.clone().addScaledVector(restDir, d), tgt };
+        // 스탠드가 글과 겹치면(12/26 아이패드, PC) 책장을 글 아래로 내리고, 아래가 모자라면 그만큼 물러난다
+        const h = Math.max(el.clientHeight, 1);
+        const top = Math.max(0.25, 1 - (2 * (room.top + 12)) / h);
+        const low = -1 + (2 * room.bottom) / h;
+        let dist = d;
+        if (LAMP_TOP - tgt.y > top * half * d) {
+          dist = Math.max(d, (LAMP_TOP + 0.04) / (half * (top - low)));
+          tgt.y = LAMP_TOP - top * half * dist;
+        }
+        return { pos: tgt.clone().addScaledVector(restDir, dist), tgt };
       };
       const front = (t: Tw) => {
         const a = camera.aspect;
@@ -1027,6 +1048,7 @@ export default function ShelfScene({
         renderer.setSize(w, h, false);
         camera.aspect = w / h;
         camera.updateProjectionMatrix();
+        measure();
         // 화면 크기가 바뀌면 지금 보는 자리(책장 또는 타자기 앞)를 새 크기에 맞춘다
         if (!move) {
           const p = fanOpen ? fanAt().pose : active ? front(active) : rest();
@@ -1077,6 +1099,10 @@ export default function ShelfScene({
         camera.lookAt(r.tgt);
         camera.updateMatrixWorld();
         project();
+        const lampTop = V(meta.lamp).setY(LAMP_TOP).project(camera);
+        el.dataset.lampTop = String(
+          Math.round(((1 - lampTop.y) / 2) * el.clientHeight),
+        ); // 글과 겹치지 않는지 자동 검사가 읽는다
         camera.position.copy(pose.pos);
         camera.lookAt(pose.tgt);
         camera.updateMatrixWorld();
@@ -1085,6 +1111,7 @@ export default function ShelfScene({
       camera.aspect =
         Math.max(el.clientWidth, 1) / Math.max(el.clientHeight, 1);
       camera.updateProjectionMatrix();
+      measure();
       const lure = () => {
         if (first.current !== FIRST_TYPEWRITER) return; // 스탠드는 기본 타자기를 비출 때만 밝아진다
         nudge.goal = 1;
