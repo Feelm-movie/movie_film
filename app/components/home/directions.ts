@@ -10,13 +10,14 @@ import {
 
 // 읽은 감정에 어떤 방향 칩을 어떤 문구로 보여 줄지 정하는 규칙 (화면은 AskStep.tsx)
 
-// 서버가 읽은 감정. guess = AI가 문장에서 짐작한 방향(칩을 미리 강조), keywords = 문장 속 감정 단어(밑줄)
+// 서버가 읽은 감정. guess = AI가 문장에서 짐작한 방향(칩을 미리 강조), keywords = 사연의 핵심 대목(밑줄), moods = 사연에 어울리는 결의 순서
 // unknown: 감정을 못 읽었을 때(태오 시안 11/30). 감정을 되묻지 않고 어느 감정에도 통하는 방향 칩 넷을 바로 보여 준다.
 // 이때 emotion은 자리만 채운 값이고, 실제로 보내는 감정은 고른 방향에 맞춰 UNKNOWN_EMOTION_OF에서 정한다
 export type Read = {
   emotion: EmotionId;
   guess: DirectionId | null;
   keywords: string[];
+  moods?: MoodId[];
   unknown?: boolean;
 };
 // 서버는 감정과 방향을 같이 받는다. 감정 없이 방향만 고른 사람에게는 그 방향을 가진 감정 중 가장 무난한 쪽을 쓴다(시안의 UNKNOWN_LINEUP과 같다)

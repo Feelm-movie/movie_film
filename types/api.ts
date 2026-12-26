@@ -173,8 +173,10 @@ export type EmotionSuccess = {
   // AI가 문장에서 짐작한 방향. 항상 EMOTION_DIRECTIONS[emotion].options 안의 값이고, 없으면 null.
   // 화면은 이 칩을 미리 강조한다. 감정 없이 바람만 쓴 문장("가볍게 볼 거예요")이면 emotion은 null이고 이 값만 있을 수 있다(12/12).
   direction_guess: DirectionId | null;
-  // 사용자 문장에 실제로 들어 있는 감정 단어(밑줄 표시용). 서버가 문장에 있는지 확인한 것만 보냄. 없으면 빈 배열
+  // 사연에서 마음이 가장 잘 드러나는 대목(밑줄 표시용, 12/26부터. 전에는 감정 낱말). 서버가 문장에 있는지 확인한 것만 보냄. 없으면 빈 배열
   keywords: string[];
+  // 이 사연에 어울리는 영화의 결, 어울리는 순서(12/26). 화면이 moodsOf로 고른 방향에 맞는 세 개를 보여 준다. 없으면 방향마다 정해 둔 세 개
+  moods?: MoodId[];
 };
 
 export type EmotionResponse = EmotionSuccess | CrisisResponse | ErrorResponse;
@@ -292,20 +294,26 @@ export type RecommendResponse = RecommendSuccess | ErrorResponse | { ok: false; 
 export const MOODS = ['calm', 'cheerful', 'warm', 'flutter', 'heavy', 'dreamy', 'punchy', 'tense', 'eerie'] as const;
 export type MoodId = (typeof MOODS)[number];
 
-// 방향마다 보여 주는 결(화면에 보이는 순서). 12/23에 국내 OTT에 있는 21,443편으로 세어, 그 방향 점수 0.6 이상인 영화 가운데
-// 편수가 많고(넷플릭스 한 곳만 골라도 40편 이상) 서로 느낌이 갈리는 것으로 골랐다.
-// 웃기는 '유쾌함'이 99%라 가르는 뜻이 없어 뺐다. 영화 데이터를 새로 만들면 다시 세어 본다
+// 방향마다 보여 줄 수 있는 결. 앞의 세 개가 기본값이고, 서버가 사연을 읽어 순서를 보내면 이 안에서 어울리는 세 개를 고른다(12/26).
+// 12/23에 국내 OTT에 있는 21,443편으로 세어 기본값을 정했고, 12/26에 같은 방법으로 넓혔다: 그 방향 점수 0.6 이상인 영화가 OTT 한 곳에도 남아 있고 느낌이 서로 갈리는 것.
+// 웃기는 '유쾌함'이 98%라 가르는 뜻이 없어 뺐다. 영화 데이터를 새로 만들면 다시 세어 본다
 export const DIRECTION_MOODS: Record<DirectionId, MoodId[]> = {
-  cry:     ['heavy', 'flutter', 'calm'],
-  comfort: ['warm', 'cheerful', 'flutter'],
-  shift:   ['cheerful', 'punchy', 'dreamy'],
-  stay:    ['calm', 'flutter', 'heavy'],
-  rest:    ['calm', 'cheerful', 'warm'],
-  energy:  ['punchy', 'cheerful', 'calm'],
-  laugh:   ['flutter', 'warm', 'punchy'],
-  thrill:  ['tense', 'eerie', 'punchy'],
-  vent:    ['punchy', 'tense', 'cheerful'],
-  think:   ['heavy', 'calm', 'tense'],
+  cry:     ['heavy', 'flutter', 'calm', 'warm'],
+  comfort: ['warm', 'cheerful', 'flutter', 'calm'],
+  shift:   ['cheerful', 'punchy', 'dreamy', 'warm', 'flutter'],
+  stay:    ['calm', 'flutter', 'heavy', 'cheerful', 'warm'],
+  rest:    ['calm', 'cheerful', 'warm', 'flutter'],
+  energy:  ['punchy', 'cheerful', 'calm', 'warm'],
+  laugh:   ['flutter', 'warm', 'punchy', 'heavy', 'dreamy'],
+  thrill:  ['tense', 'eerie', 'punchy', 'dreamy', 'heavy'],
+  vent:    ['punchy', 'tense', 'cheerful', 'dreamy'],
+  think:   ['heavy', 'calm', 'tense', 'flutter', 'punchy'],
+};
+export const MOODS_SHOWN = 3;
+/** 화면에 보여 줄 결 세 개. fit = 서버가 읽은 어울리는 순서. 모자라면 기본값으로 채운다 */
+export const moodsOf = (direction: DirectionId, fit: MoodId[] = []): MoodId[] => {
+  const can = DIRECTION_MOODS[direction];
+  return [...new Set([...fit.filter((m) => can.includes(m)), ...can])].slice(0, MOODS_SHOWN);
 };
 
 // 첫 화면이 열릴 때 1번 부름. 응답은 기다리지 않아도 됨.
