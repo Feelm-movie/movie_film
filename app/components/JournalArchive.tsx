@@ -37,6 +37,7 @@ export default function JournalArchive({
   backup,
   onExport,
   onEdit,
+  onImage,
   onShare,
   eraseText,
   onErase,
@@ -53,6 +54,7 @@ export default function JournalArchive({
   backup: string;
   onExport: () => void;
   onEdit: (p: JournalPage) => void;
+  onImage: (p: JournalPage) => void;
   onShare: (p: JournalPage) => void;
   /** 지우기 전에 물을 말(함께 빠지는 포스터, 남는 관람평까지) */
   eraseText: (p: JournalPage) => string;
@@ -210,6 +212,7 @@ export default function JournalArchive({
                       shared={p.movie !== null && shared.includes(p.movie.id)}
                       onToggle={(head) => toggle(p, head)}
                       onEdit={() => onEdit(p)}
+                      onImage={() => onImage(p)}
                       onShare={() => onShare(p)}
                       asking={asking === p.id}
                       eraseText={eraseText(p)}
@@ -252,6 +255,7 @@ function Entry({
   shared,
   onToggle,
   onEdit,
+  onImage,
   onShare,
   asking,
   eraseText,
@@ -266,6 +270,7 @@ function Entry({
   shared: boolean;
   onToggle: (head: HTMLElement) => void;
   onEdit: () => void;
+  onImage: () => void;
   onShare: () => void;
   asking: boolean;
   eraseText: string;
@@ -342,6 +347,16 @@ function Entry({
                   onClick={onEdit}
                 >
                   {j.edit}
+                </button>
+                <button
+                  type="button"
+                  className="jr-link home-press"
+                  onClick={() => {
+                    haptic("tap");
+                    onImage();
+                  }}
+                >
+                  {j.image}
                 </button>
                 {p.movie &&
                   (shared ? (

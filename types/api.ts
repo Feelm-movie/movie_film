@@ -345,6 +345,7 @@ export const GA_EVENTS = [
   'journal_import',    // 기록 파일을 가져옴. added(새로 생긴 장 수)
   'journal_seen',      // 기록 종이에서 "봤어요"를 눌러 서랍에 넣음. movie_id
   'journal_poster_remove', // 서랍 포스터를 꾹 눌러 위로 밀어 뺌. 같이 보내는 값 없음
+  'journal_image',     // 기록 이미지를 내보냄(12/26). 같이 보내는 값: how(share 공유 창, save 저장), sheets(이미지 장 수). 글 내용은 보내지 않는다
   'journal_delete',    // 기록을 지움(12/24). 같이 보내는 값: source(archive, paper, poster), sheets(지운 장 수)
   'journal_poster_write', // 뒤집은 서랍 포스터의 "기록하러 가기"를 누름. 같이 보내는 값 없음
   'journal_find_movie', // 본 영화가 없는 장에서 "영화 추천받기"를 눌러 홈으로 감. 같이 보내는 값 없음

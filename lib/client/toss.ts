@@ -4,7 +4,7 @@ import { DEVICE_PATTERN } from "@/types/api";
 // - SDK(@apps-in-toss/web-framework)는 토스용 빌드(npm run build:toss)에서만 불러온다.
 //   웹(Vercel) 빌드에서는 loadSdk의 조건이 false로 굳어서 import() 줄이 번들에서 통째로 빠진다.
 // - SDK를 못 불러오거나(토스 밖 브라우저, 오래된 토스 앱) 호출이 실패해도 화면은 웹과 똑같이 동작한다. 여기서는 오류를 밖으로 던지지 않는다.
-// - 쓰는 함수는 SDK 3.13.0 타입 정의 기준이다: graniteEvent, Screen.close, Device.openURL, User.getAnonymousKey, Analytics.log, Share
+// - 쓰는 함수는 SDK 3.13.0 타입 정의 기준이다: graniteEvent, Screen.close, Device.openURL, User.getAnonymousKey, Analytics.log, Share, File.saveBase64
 
 /** 토스용 정적 빌드인지. next.config.ts가 빌드할 때 "toss" 또는 "web"으로 박아 넣는다 */
 export const isToss = process.env.NEXT_PUBLIC_FEELM_TARGET === "toss";
@@ -164,6 +164,29 @@ export async function tossShare(text: string): Promise<boolean> {
     // 그림을 붙이지 못하더라도 공유는 되게 한다. 그때는 토스가 만든 기본 카드가 보인다
     const link = await sdk.Share.createLink({ path: TOSS_APP_LINK, ogImageUrl: SHARE_IMAGE }).catch(() => sdk.Share.createLink({ path: TOSS_APP_LINK }));
     await sdk.Share.sendMessage({ message: `${text}\n${link}` });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// ── 이미지 저장 ──
+/** 그림 파일 하나를 기기에 저장한다. 토스 앱이 오래됐거나(안드로이드 5.218.0, iOS 5.216.0 미만) 실패하면 false */
+export async function tossSaveImage(file: File): Promise<boolean> {
+  try {
+    const sdk = await loadSdk();
+    if (!sdk?.File.saveBase64.isSupported()) return false;
+    const url = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(file);
+    });
+    await sdk.File.saveBase64({
+      data: url.slice(url.indexOf(",") + 1),
+      fileName: file.name,
+      mimeType: file.type,
+    });
     return true;
   } catch {
     return false;
