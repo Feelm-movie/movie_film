@@ -351,10 +351,7 @@ function Entry({
                 <button
                   type="button"
                   className="jr-link home-press"
-                  onClick={() => {
-                    haptic("tap");
-                    onImage();
-                  }}
+                  onClick={onImage}
                 >
                   {j.image}
                 </button>

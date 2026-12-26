@@ -82,7 +82,8 @@ import {
   type ArchiveView,
 } from "@/lib/client/archiveView";
 import EraseAsk from "./EraseAsk";
-import RecordImageDialog from "./RecordImageDialog";
+import RecordImageDialog, { type ImageFrom } from "./RecordImageDialog";
+import RecordImageOffer from "./RecordImageOffer";
 import JournalArchive from "./JournalArchive";
 import TypeSheet from "./TypeSheet";
 import ShelfScene, { type ShelfPoster } from "./ShelfScene";
@@ -555,6 +556,7 @@ export default function Journal({
     visit.current.wrote = true;
     setTypedAt((t) => ({ ...t, [p.id]: Date.now() }));
     setWriting(null);
+    setOffer(next.find((x) => x.id === p.id && x.note) ?? null);
   };
 
   // 서랍의 포스터: 봤다고 알려 준 영화와 기록을 남긴 영화가 꽂힌다(최근 것부터, 열 장까지). 뒷면에는 그 영화가 적힌 장의 기록이 보인다.
@@ -659,6 +661,24 @@ export default function Journal({
   };
   const paperErasing = useRef(false);
   const [imageOf, setImageOf] = useState<JournalPage | null>(null); // 이미지로 만들 장
+  const [imageFrom, setImageFrom] = useState<ImageFrom>("paper");
+  const openImage = (p: JournalPage, from: ImageFrom) => {
+    haptic("tap");
+    setOffer(null);
+    setImageFrom(from);
+    setImageOf(p);
+  };
+  // 막 찍은 장에서만 이미지로 남기기를 권한다. 다른 장으로 넘기거나 다른 일을 시작하면 거두고, 돌아와도 다시 권하지 않는다
+  const [offer, setOffer] = useState<JournalPage | null>(null);
+  if (
+    offer &&
+    (stage !== "write" ||
+      writing ||
+      sharing ||
+      askErase ||
+      pages[active]?.id !== offer.id)
+  )
+    setOffer(null);
 
   const shelfPosters: ShelfPoster[] = [];
   for (const m of drawer) {
@@ -816,7 +836,7 @@ export default function Journal({
           onExport={exportFile}
           eraseText={eraseText}
           onErase={eraseArchived}
-          onImage={setImageOf}
+          onImage={(p) => openImage(p, "archive")}
           onEdit={(p) => {
             startWrite(p);
             toPaper(p);
@@ -1132,10 +1152,7 @@ export default function Journal({
                               <button
                                 type="button"
                                 className="jr-link jr-link-next home-press"
-                                onClick={() => {
-                                  haptic("tap");
-                                  setImageOf(p);
-                                }}
+                                onClick={() => openImage(p, "paper")}
                               >
                                 {j.image}
                               </button>
@@ -1352,7 +1369,16 @@ export default function Journal({
           </div>
         </>
       )}
-      <RecordImageDialog page={imageOf} onClose={() => setImageOf(null)} />
+      <RecordImageOffer
+        page={offer}
+        onOpen={() => offer && openImage(offer, "offer")}
+        onClose={() => setOffer(null)}
+      />
+      <RecordImageDialog
+        page={imageOf}
+        from={imageFrom}
+        onClose={() => setImageOf(null)}
+      />
     </div>,
     document.body, // 탭을 눌러야 열리므로 브라우저에서만 그려진다
   );

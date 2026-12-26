@@ -6,7 +6,7 @@ import { copy } from "@/content/copy";
 import { track } from "@/lib/client/analytics";
 import { haptic } from "@/lib/client/haptic";
 import type { JournalPage } from "@/lib/client/journal";
-import { makeRecordImages, type RecordImages } from "@/lib/client/recordImage";
+import { recordImages, type RecordImages } from "@/lib/client/recordImage";
 import {
   canShareImages,
   isApple,
@@ -19,6 +19,7 @@ import "./home.css";
 const CLOSE_MS = 400; // 나가는 움직임 길이. home.css의 .home-sheet 닫힘 시간과 같아야 한다
 const j = copy.journal;
 
+export type ImageFrom = "offer" | "paper" | "archive";
 type Made = RecordImages & { urls: string[] };
 
 // 기록 이미지 미리보기 (12/26 태오). 무엇이 담기는지 먼저 보여 주고, 저장하거나 공유하는 것은 사용자가 고른다.
@@ -26,10 +27,13 @@ type Made = RecordImages & { urls: string[] };
 // 신고 창(ReportDialog)과 같은 그릇과 움직임을 쓴다.
 export default function RecordImageDialog({
   page,
+  from,
   onClose,
 }: {
   /** 이미지로 만들 장. null이면 닫혀 있다 */
   page: JournalPage | null;
+  /** 어디서 열었는지(GA) */
+  from: ImageFrom;
   onClose: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -71,7 +75,7 @@ export default function RecordImageDialog({
   useEffect(() => {
     if (!page) return;
     let alive = true;
-    makeRecordImages(page, { line: j.imageFoot, page: j.page })
+    recordImages(page)
       .then((r) => {
         if (alive)
           setMade({ ...r, urls: r.files.map((f) => URL.createObjectURL(f)) });
@@ -116,7 +120,7 @@ export default function RecordImageDialog({
     if (result === "saved") setNote(j.imageSaved);
     if (result === "failed") setNote(j.imageSaveFailed);
     if (result === "saved" || result === "shared")
-      track("journal_image", { how, sheets: ready.files.length });
+      track("journal_image", { how, from, sheets: ready.files.length });
   };
 
   const main =

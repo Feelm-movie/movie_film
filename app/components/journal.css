@@ -553,3 +553,40 @@
   .jr-privacy { font-size: 11px; }
   .ja { padding-inline: 40px; }
 }
+
+/* 글을 막 찍은 뒤에 올라오는 카드 (12/26 태오). 열림 0.5초, 닫힘 0.22초 */
+.jr-offer {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: calc(max(var(--tabbar-h, 0px), var(--kb, 0px)) + max(10px, env(safe-area-inset-bottom)));
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  max-width: 420px;
+  margin: 0 auto;
+  padding: 12px;
+  border-radius: 16px;
+  background: var(--color-surface);
+  color: var(--color-ink);
+  box-shadow: 0 14px 34px -10px rgb(0 0 0 / 0.65);
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(28px);
+  transition: transform 0.22s cubic-bezier(0.23, 1, 0.32, 1), opacity 0.18s ease-out, visibility 0s 0.22s;
+}
+.jr-offer[data-open] {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  transition: transform 0.5s var(--ease-out-expo), opacity 0.3s ease-out, visibility 0s;
+}
+.jr-offer img { flex: none; width: 54px; height: 96px; border-radius: 5px; }
+.jr-offer-text { flex: 1; min-width: 0; font-family: var(--font-sans); }
+.jr-offer-text p { padding-right: 32px; font-size: 15px; font-weight: 600; line-height: 1.45; word-break: keep-all; }
+.jr-offer-go { width: 100%; min-height: 44px; margin-top: 10px; border-radius: 10px; background: var(--color-amber); color: #000; font-size: 15px; font-weight: 600; cursor: pointer; }
+.jr-offer-close { position: absolute; top: 2px; right: 2px; display: grid; place-items: center; width: 44px; height: 44px; color: var(--color-ink-muted); cursor: pointer; }
+@media (prefers-reduced-motion: reduce) {
+  .jr-offer, .jr-offer[data-open] { transform: none; transition: opacity 0.2s ease, visibility 0s; }
+}

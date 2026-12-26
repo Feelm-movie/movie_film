@@ -1,5 +1,6 @@
 import inkImage from "@/app/components/ink.webp";
 import paperImage from "@/app/components/paper.webp";
+import { copy } from "@/content/copy";
 import { inkSpot, paperDate, type JournalPage } from "@/lib/client/journal";
 import {
   IMAGE_H,
@@ -179,10 +180,31 @@ const toFile = (canvas: HTMLCanvasElement, name: string) =>
 
 export type RecordImages = { files: File[]; cut: boolean };
 
-export async function makeRecordImages(
+// 카드에서 보여 준 그림을 미리보기에서 다시 만들지 않게 마지막 것 하나를 기억한다
+let last: { key: string; made: Promise<RecordImages> } | null = null;
+
+export function recordImages(p: JournalPage): Promise<RecordImages> {
+  const key = JSON.stringify([p.id, p.note, p.movie]);
+  if (last?.key === key) return last.made;
+  const forget = () => {
+    if (last === mine) last = null;
+  };
+  const mine = {
+    key,
+    made: makeRecordImages(p).then(({ whole, ...made }) => {
+      if (!whole) forget(); // 포스터나 종이를 못 불러왔으면 다음에 새로 만든다
+      return made;
+    }),
+  };
+  last = mine;
+  mine.made.catch(forget);
+  return mine.made;
+}
+
+async function makeRecordImages(
   p: JournalPage,
-  foot: { line: string; page: (i: number, n: number) => string },
-): Promise<RecordImages> {
+): Promise<RecordImages & { whole: boolean }> {
+  const foot = { line: copy.journal.imageFoot, page: copy.journal.page };
   const title = p.movie?.title ?? "";
   const date = paperDate(p.day);
   // 글꼴이 글자 묶음마다 나뉘어 있어, 쓸 글자를 알려 주고 다 올 때까지 기다린다
@@ -266,5 +288,9 @@ export async function makeRecordImages(
       await toFile(canvas, `Feelm 기록 ${p.day}${n > 1 ? ` ${i + 1}` : ""}.jpg`),
     );
   }
-  return { files, cut: layout.cut };
+  return {
+    files,
+    cut: layout.cut,
+    whole: !!paper && !!ink && !!symbol && (!!poster || !p.movie?.poster),
+  };
 }
