@@ -104,19 +104,43 @@ const DETAIL: Partial<Record<OttId, (id: string) => string>> = {
   tving: (id) => `https://www.tving.com/contents/${id}`,
   watcha: (id) => `https://watcha.com/contents/${id}`,
 };
-let linkMap: Record<string, Partial<Record<OttId, string>>> | undefined;
+type LinkFile = { links: Record<string, Partial<Record<OttId, string>>>; absent?: Record<string, OttId[]>; found?: Record<string, OttId[]>; paid?: Record<string, Partial<Record<OttId, string>>>; coupang?: Record<string, { cp: string; expires?: string | null }> };
+let linkFile: LinkFile | undefined;
+function getLinks(): LinkFile {
+  if (linkFile === undefined) {
+    try {
+      linkFile = JSON.parse(readFileSync(path.join(process.cwd(), "data/local/ott-links.json"), "utf8")) as LinkFile;
+    } catch {
+      linkFile = { links: {} };
+    }
+  }
+  return linkFile;
+}
+
 /** 그 OTT에서 이 영화의 상세 화면 주소. 표에 없으면 null */
 export function detailUrl(id: number, ott: OttId): string | null {
   if (ott === "coupang") return coupangOf(id);
-  if (linkMap === undefined) {
-    try {
-      linkMap = (JSON.parse(readFileSync(path.join(process.cwd(), "data/local/ott-links.json"), "utf8")) as { links: NonNullable<typeof linkMap> }).links;
-    } catch {
-      linkMap = {};
-    }
-  }
-  const ref = linkMap[String(id)]?.[ott];
+  const ref = getLinks().links[String(id)]?.[ott];
   return (ref && DETAIL[ott]?.(encodeURIComponent(ref))) || null;
+}
+
+/**
+ * 실제로 볼 수 있는 OTT만 남긴다. TMDB가 있다고 한 곳(쿠팡플레이는 우리 표)을 넣는다.
+ * 1) 실제 작품 목록에 없는 곳(absent, 지금은 티빙과 왓챠만 확인할 수 있다)을 뺀다
+ * 2) 볼 곳이 안 남으면 실제 목록에서 찾아 둔 다른 OTT(found)를 잇는다
+ * 3) 그래도 없으면 빈 목록이다. 따로 결제해서 볼 수 있는 곳(paidOtts)도 없으면 추천에서 빠진다. 없는 영화를 있다고 소개하지 않는다(12/26 태오 결정)
+ * 후보 좁히기(localEngine)와 결과 화면(movieInfo)이 같은 기준을 써야 "내 OTT"가 어긋나지 않는다.
+ */
+export function realOtts(id: number, otts: OttId[]): OttId[] {
+  const absent = getLinks().absent?.[String(id)];
+  if (!absent) return otts;
+  const left = otts.filter((o) => !absent.includes(o));
+  return left.length ? left : [...(getLinks().found?.[String(id)] ?? [])];
+}
+
+/** 구독으로는 볼 곳이 없는 영화를 따로 사거나 빌려 볼 수 있는 곳. 값은 쿠팡플레이 작품 번호, 웨이브는 빈 글자(검색으로 연다) */
+export function paidOtts(id: number): Partial<Record<OttId, string>> {
+  return getLinks().paid?.[String(id)] ?? {};
 }
 
 type ProviderItem = { provider_name: string; logo_path: string };
@@ -162,7 +186,8 @@ export function coupangOf(id: number): string | null {
       coupangMap = null;
     }
   }
-  const hit = coupangMap?.[String(id)];
+  // 제목이나 감독 표기가 달라 위 표가 놓친 구독 작품은 ott-links.json의 coupang에 더 이어 두었다(match-ott-links.py)
+  const hit = coupangMap?.[String(id)] ?? getLinks().coupang?.[String(id)];
   if (!hit?.cp || (hit.expires && Date.parse(hit.expires) < Date.now())) return null;
   return `https://www.coupangplay.com/content/${hit.cp}`;
 }
@@ -172,8 +197,9 @@ export async function ottsOf(id: number): Promise<OttId[]> {
   if (hit && Date.now() - hit.at < OTT_TTL_MS) return hit.otts;
   const d = await get<{ results: Record<string, { flatrate?: ProviderItem[]; free?: ProviderItem[]; ads?: ProviderItem[] }> }>(`/movie/${id}/watch/providers`, {});
   const kr = d?.results.KR;
-  const otts = [...new Set([...(kr?.flatrate ?? []), ...(kr?.free ?? []), ...(kr?.ads ?? [])].map((p) => ottIdOf(p.provider_name)).filter((o): o is OttId => !!o))];
-  if (coupangOf(id) && !otts.includes("coupang")) otts.push("coupang");
+  const listed = [...new Set([...(kr?.flatrate ?? []), ...(kr?.free ?? []), ...(kr?.ads ?? [])].map((p) => ottIdOf(p.provider_name)).filter((o): o is OttId => !!o))];
+  if (coupangOf(id) && !listed.includes("coupang")) listed.push("coupang");
+  const otts = realOtts(id, listed);
   ottCache.set(id, { at: Date.now(), otts });
   return otts;
 }
@@ -201,11 +227,11 @@ export async function movieInfo(id: number): Promise<MovieInfo | null> {
 
   // 구독·무료만 내 OTT로 인정 (설계 문서 1.4). 같은 OTT가 두 번 나오면 하나만.
   const kr2 = d["watch/providers"]?.results.KR;
-  const providers: Provider[] = [];
+  const all: Provider[] = [];
   for (const p of [...(kr2?.flatrate ?? []), ...(kr2?.free ?? []), ...(kr2?.ads ?? [])]) {
     const ott = ottIdOf(p.provider_name);
-    if (!ott || providers.some((x) => x.id === ott)) continue;
-    providers.push({
+    if (!ott || all.some((x) => x.id === ott)) continue;
+    all.push({
       id: ott,
       name: p.provider_name,
       logo_path: p.logo_path,
@@ -218,8 +244,22 @@ export async function movieInfo(id: number): Promise<MovieInfo | null> {
     });
   }
   const cpUrl = coupangOf(id);
-  if (cpUrl && !providers.some((x) => x.id === "coupang")) {
-    providers.push({ id: "coupang", name: "Coupang Play", logo_path: "", url: cpUrl, link_type: "detail", is_my_ott: false });
+  if (cpUrl && !all.some((x) => x.id === "coupang")) {
+    all.push({ id: "coupang", name: "Coupang Play", logo_path: "", url: cpUrl, link_type: "detail", is_my_ott: false });
+  }
+  const real = realOtts(id, all.map((p) => p.id));
+  const providers = all.filter((p) => real.includes(p.id));
+  // TMDB가 몰랐던 곳(found)은 상세 주소로 새로 넣는다
+  for (const ott of real) {
+    const url = providers.some((p) => p.id === ott) ? null : detailUrl(id, ott);
+    if (url) providers.push({ id: ott, name: ott === "tving" ? "TVING" : "Watcha", logo_path: "", url, link_type: "detail", is_my_ott: false });
+  }
+  if (!providers.length) {
+    const names: Partial<Record<OttId, string>> = { coupang: "Coupang Play", wavve: "wavve" };
+    for (const [ott, ref] of Object.entries(paidOtts(id)) as [OttId, string][]) {
+      const url = ref ? `https://www.coupangplay.com/content/${ref}` : SEARCH[ott]!(encodeURIComponent(d.title));
+      providers.push({ id: ott, name: names[ott] ?? ott, logo_path: "", url, link_type: ref ? "detail" : "search", is_my_ott: false, paid: true });
+    }
   }
   // 여러 OTT에 있으면 상세 화면이 바로 열리는 곳을 앞에 둔다. 화면은 이 순서를 지키면서 내 OTT만 더 앞으로 옮긴다(WatchRow)
   providers.sort((a, b) => Number(b.link_type === "detail") - Number(a.link_type === "detail"));

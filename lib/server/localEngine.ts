@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { directionOptions, type DirectionId, type MoodId, type OttId, type RecommendRequest } from "@/types/api";
 import { touchesAny } from "./care";
-import { coupangOf, ottsOf } from "./tmdb";
+import { coupangOf, ottsOf, paidOtts, realOtts } from "./tmdb";
 import { AiError, BudgetError, aiReady } from "./openai";
 import { logUsage, readReplay, replayPath, writeReplay } from "./aiUsage";
 import { pickRanked, SKIP_REASON_FALLBACK, splitText, type Ranked } from "./ragAi";
@@ -94,6 +94,12 @@ function getOttMap() {
     ottMap = null;
   }
   return ottMap;
+}
+
+/** 미리 모은 목록에 쿠팡플레이를 더하고, 실제 작품 목록에 없는 OTT를 뺀 것 */
+function knownOtts(map: Record<string, OttId[]>, id: number): OttId[] {
+  const otts = map[String(id)] ?? [];
+  return realOtts(id, coupangOf(id) !== null && !otts.includes("coupang") ? [...otts, "coupang"] : otts);
 }
 
 /**
@@ -388,7 +394,10 @@ export async function localCandidates(req: RecommendRequest, directionAsk: strin
   //     고치기 전 실측(OTT 안 고름 12건): AI가 고른 60편 중 18편이 국내 OTT 없음으로 빠졌고, AI 1위가 그대로 추천된 건 8건이었다.
   //     OTT를 고른 경우(12건)는 이미 좁혀 와서 12건 모두 AI 1위가 추천됐다. 그래서 안 고른 경우도 같은 방식으로 좁힌다.
   const map = getOttMap();
-  const watch = map ? scored.filter((s) => watchable(map[String(s.m.id)], coupangOf(s.m.id) !== null, req.my_ott)) : scored;
+  const watch = map ? scored.filter((s) => watchable(knownOtts(map, s.m.id), false, req.my_ott)) : scored;
+  // 구독으로 볼 수 있는 영화가 먼저다(12/26 태오). 따로 결제해야 하는 영화는 "상관없어요"이고 구독 영화가 모자랄 때만 맨 뒤에 더한다
+  if (map && !req.my_ott.length && watch.filter((s) => !seen.has(s.m.id)).length < BACKUP_TO)
+    watch.push(...scored.filter((s) => !watch.includes(s) && Object.keys(paidOtts(s.m.id)).length > 0));
   // 후보 고갈 안전장치: seen을 빼고 남은 영화가 BACKUP_TO편(pickMovie가 확인하는 편수)에 못 미치면 가장 오래된 seen부터 되살린다.
   // 12/22 실측으로는 가장 작은 OTT(쿠팡플레이)도 1,114편이라 seen 500편에 싫어요 50편, shown 100편까지 다 빼도 400편 넘게 남는다.
   // 그래도 데이터가 줄거나 피할 소재로 많이 걸러지는 조합에서 "seen 때문에 5편을 못 채우는" 일이 생기지 않게 둔다
