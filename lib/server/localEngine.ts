@@ -8,6 +8,7 @@ import { AiError, BudgetError, aiReady } from "./openai";
 import { logUsage, readReplay, replayPath, writeReplay } from "./aiUsage";
 import { pickRanked, SKIP_REASON_FALLBACK, splitText, type Ranked } from "./ragAi";
 import { AI_CANDIDATES, TENDER } from "./ragConstants";
+import { readSubtext, type Subtext } from "./subtext";
 import type { RagCandidate, RagResult } from "./recommendRag";
 import { MAX_PASSED, reallowOldest } from "./variety";
 
@@ -23,6 +24,7 @@ const DIMS = 512;
 const FAME_WEIGHT = 0.012; // 분위기가 비슷한 후보 사이에서는 많이 알려진 영화를 조금 앞세운다(예전 엔진 값)
 const EMBED_TIMEOUT_MS = 4000;
 const SPLIT_TIMEOUT_MS = 2500;
+const SUBTEXT_TIMEOUT_MS = 3500; // 속뜻 읽기(subtext.ts). 넘기면 속뜻 없이 전처럼 찾는다
 const PICK_TIMEOUT_MS = 10000;
 const AFTER_PICK_RESERVE_MS = 3000; // 고르기 뒤 TMDB 확인·상세 주소 조회 몫
 const OTT_BATCH = 40; // 한 번에 TMDB에 OTT를 묻는 편수(동시 요청 한도 안)
@@ -340,6 +342,41 @@ export function shuffle<T>(list: T[], rnd: () => number = Math.random): T[] {
   return out;
 }
 
+// ── 속뜻에 어울리는 영화로 넓혀 찾기 (12/26 태오, subtext.ts) ──
+// AI가 떠올린 영화들의 벡터를 평균 내고, 문장과의 닮음에 그 평균과의 닮음을 W_ANCHOR만큼 섞는다.
+// 두 닮음은 크기가 달라서(영화끼리가 훨씬 높다) 평균과 퍼짐을 맞춘 뒤 섞는다.
+export const W_ANCHOR = 0.7;
+const ANCHOR_FAME = 0.14; // 맞춘 값은 닮음보다 10배쯤 커서, 지명도도 그만큼 키워 전과 같은 세기로 둔다
+// AI 앞에 놓는 12편 중 AI가 떠올린 영화의 자리. 나머지는 닮은 영화가 채운다. 다 채우면 유명한 영화만 되풀이된다
+export const ANCHOR_SEATS = 4;
+const ANCHOR_DIR_MIN = 0.3; // 고른 방향 점수가 이보다 낮으면 자리를 주지 않는다. 속뜻이 맞아도 고른 말과 다르면 안 된다
+export function zscore(xs: Float32Array): Float32Array {
+  let sum = 0;
+  for (const x of xs) sum += x;
+  const mean = sum / (xs.length || 1);
+  let sq = 0;
+  for (const x of xs) sq += (x - mean) ** 2;
+  const sd = Math.sqrt(sq / (xs.length || 1)) || 1;
+  return xs.map((x) => (x - mean) / sd);
+}
+const titleKey = (t: string) => t.toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, "");
+/** AI가 쓴 "제목, 연도"를 영화 데이터의 순번으로 바꾼다. 제목이 같고 연도가 1년 안쪽인 것만 받는다(같은 제목의 다른 영화를 막는다) */
+export function findFilms(movies: { title: string; originalTitle: string; year: number | null }[], films: Subtext["films"]): number[] {
+  if (!films.length) return [];
+  const want = new Map(films.map((f) => [titleKey(f.title), f.year]));
+  const found = new Map<string, number>();
+  movies.forEach((m, i) => {
+    for (const k of [titleKey(m.title), titleKey(m.originalTitle)]) {
+      const year = want.get(k);
+      if (!k || year === undefined || m.year === null) continue;
+      const off = Math.abs(m.year - year);
+      const had = found.get(k);
+      if (off <= 1 && (had === undefined || off < Math.abs((movies[had].year ?? 0) - year))) found.set(k, i);
+    }
+  });
+  return [...new Set(found.values())];
+}
+
 /** 영화에 미리 적어 둔 키워드(ak)가 이 요청에서 피할 소재에 걸리는지. 칸이 없는 영화는 걸리는 게 없는 영화다 */
 export function touchesAvoided(ak: string[] | undefined, avoid: string[]): boolean {
   return !!ak && avoid.length > 0 && touchesAny(ak, avoid);
@@ -353,13 +390,19 @@ export async function localCandidates(req: RecommendRequest, directionAsk: strin
   const { movies, q: mq, scales } = getStore();
 
   // ① 문장 나누기: 원문 대신 감정·상황 문장으로 찾는다(이름·숫자 같은 말이 빠진다)
-  const split = await splitText(req.text, req.emotion_read === false ? null : req.emotion, SPLIT_TIMEOUT_MS);
+  //    같은 때에 속뜻도 읽기 시작해 ②가 끝난 뒤에 받는다(기다리는 시간이 겹친다). 못 읽으면 속뜻 없이 전처럼 찾는다
+  const emotion = req.emotion_read === false ? null : req.emotion;
+  const subtext = readSubtext(req.text, emotion, directionAsk, SUBTEXT_TIMEOUT_MS, (req.seen ?? []).map((s) => s.title));
+  subtext.catch(() => {}); // 아래에서 받기 전에 실패해도 서버가 "처리 안 된 오류"로 멈추지 않게. 오류는 받을 때 다룬다
+  const split = await splitText(req.text, emotion, SPLIT_TIMEOUT_MS);
   const query = [directionAsk, split.failed ? req.text : split.feel, split.failed ? null : split.situation].filter(Boolean).join(". ");
 
   // ② 찾는 문장을 벡터로. 실패하면 이 요청만 임시 로직으로 넘긴다
   let q: number[];
+  let sub: Subtext;
   try {
     q = await embed(query, EMBED_TIMEOUT_MS);
+    sub = await subtext;
   } catch (e) {
     if (e instanceof BudgetError) return { kind: "error", error: "budget_exhausted" };
     return { kind: "fallback", reason: "local-embed" };
@@ -373,16 +416,32 @@ export async function localCandidates(req: RecommendRequest, directionAsk: strin
   const blocked = new Set([...(req.shown ?? []), ...(req.liked ?? [])].map((s) => s.id));
   const disliked = new Set((req.disliked ?? []).map((s) => s.id));
   const harsh = TENDER.includes(req.emotion) && req.direction !== "cry" ? HARSH_FOR_TENDER : [];
+  const similarity = (v: ArrayLike<number>) => {
+    const out = new Float32Array(movies.length);
+    for (let i = 0; i < movies.length; i++) {
+      let dot = 0;
+      const base = i * DIMS;
+      for (let d = 0; d < DIMS; d++) dot += v[d] * mq[base + d];
+      out[i] = dot * scales[i];
+    }
+    return out;
+  };
+  let sims = similarity(q);
+  let fameWeight = FAME_WEIGHT;
+  const anchors = findFilms(movies, sub.films);
+  if (anchors.length) {
+    const center = new Float32Array(DIMS);
+    for (const i of anchors) for (let d = 0; d < DIMS; d++) center[d] += mq[i * DIMS + d] * scales[i];
+    const bySentence = zscore(sims);
+    sims = zscore(similarity(center)).map((x, i) => W_ANCHOR * x + (1 - W_ANCHOR) * bySentence[i]);
+    fameWeight = ANCHOR_FAME;
+  }
   const scored: { m: LocalMovie; score: number }[] = [];
   for (let i = 0; i < movies.length; i++) {
     const m = movies[i];
     if (blocked.has(m.id) || m.genres.some((g) => harsh.includes(g))) continue;
     if (touchesAvoided(m.ak, avoid)) continue;
-    let dot = 0;
-    const base = i * DIMS;
-    for (let d = 0; d < DIMS; d++) dot += q[d] * mq[base + d];
-    dot *= scales[i];
-    scored.push({ m, score: dot + FAME_WEIGHT * Math.log10((m.votes ?? 0) + 1) });
+    scored.push({ m, score: sims[i] + fameWeight * Math.log10((m.votes ?? 0) + 1) });
   }
   scored.sort((a, b) => b.score - a.score);
   // OTT를 골랐으면 고르기 AI에게 보여 주기 전에 그 OTT에 있는 영화로만 좁힌다. 다른 OTT로 넓히지 않는다(12/2 태오:
@@ -427,7 +486,12 @@ export async function localCandidates(req: RecommendRequest, directionAsk: strin
   // 애니메이션은 사용자가 바랄 때(애니·만화·아이와 함께)만 넉넉히 넣고, 아니면 12편 중 ANI_MAX편까지만 넣는다.
   // 넣는 수를 막지 않았더니 '쉬고 싶어요'·'웃고 싶어요'에서 추천 20번 중 11번이 애니메이션이었다(12/2 평가, 태오 지적).
   const wantsAni = WANTS_ANI.test(req.text);
-  const shuffled = shuffle(top);
+  // AI가 떠올린 영화는 그중 ANCHOR_SEATS편만 무작위로 앞에 세운다. 위에서 이미 거른 목록(ranked)에 있고, 고른 방향과 결에 맞는 것만
+  const named = new Set(anchors.map((i) => movies[i]));
+  const seats = shuffle(
+    (map || !req.my_ott.length ? ranked : top).filter((s) => named.has(s.m) && (s.m.dir?.[req.direction] ?? 0) >= ANCHOR_DIR_MIN && (!req.mood || s.m.moods?.includes(req.mood))),
+  ).slice(0, ANCHOR_SEATS);
+  const shuffled = [...seats, ...shuffle(top.filter((s) => !seats.includes(s)))];
   const isAni = (s: { m: LocalMovie }) => s.m.genres.includes("애니메이션");
   const chosen: typeof top = [];
   let aniCount = 0;
@@ -452,6 +516,8 @@ export async function localCandidates(req: RecommendRequest, directionAsk: strin
       {
         feel: split.failed ? `(감정 ${req.emotion})` : split.feel,
         situation: split.failed ? null : split.situation,
+        core: sub.core,
+        tone: sub.tone,
         emotion: req.emotion,
         emotionRead: req.emotion_read,
         skipped: req.direction_skipped,
