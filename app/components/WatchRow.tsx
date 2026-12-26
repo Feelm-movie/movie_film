@@ -109,9 +109,8 @@ export default function WatchRow({ providers, title, onGo, variant = "row" }: Pr
                 />
               </span>
               <span className="min-w-0 flex-1 truncate text-sm font-semibold">
-                {/* 결제 문구는 길어서 이름까지 쓰면 잘린다. 이름은 로고로 보이고 화면 낭독기에는 읽힌다 */}
-                <span className={p.paid ? "sr-only" : undefined}>{copy.ott.names[p.id]}</span>
-                {p.paid ? copy.result.watch.goPaidShort : copy.result.watch.go}
+                {copy.ott.names[p.id]}
+                {copy.result.watch.go}
               </span>
               <ExternalLink size={16} aria-hidden className="shrink-0" />
               <span className="sr-only">
@@ -194,7 +193,7 @@ function WatchBar({ list, title, onGo }: { list: Provider[]; title: string; onGo
                   {copy.ott.names[p.id]}
                   {copy.result.watch.go.replace(copy.result.watch.goShort, "")}
                 </span>
-                {p.paid ? copy.result.watch.goPaidShort : copy.result.watch.goShort}
+                {copy.result.watch.goShort}
               </span>
               <span className="sr-only">
                 ({title}, {copy.result.watch.newTab}
