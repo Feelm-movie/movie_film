@@ -43,6 +43,9 @@
 .jr-title { font-family: var(--font-serif); font-size: 20px; }
 .jr-count { font-size: 12px; color: var(--color-ink-muted); }
 
+/* 보관함과 (폰, 가로 아이패드의) 종이는 바닥까지 깔리고 탭 바가 그 위에 뜬다. 탭 바 몫의 여백은 스크롤 안쪽 끝에 둔다 (12/26 태오) */
+.jr[data-stage="archive"] { padding-bottom: 0; }
+
 /* 옆으로 넘기는 종이 줄. 한 장씩 가운데에 멈춘다 */
 .jr-rail {
   flex: 1;
@@ -377,7 +380,8 @@
   .jr-paper,
   .jr-paper.jr-on { height: 100%; max-height: none; border-radius: 0; transform: none; box-shadow: none; }
   /* 종이 끝이 곧 화면 끝이라, 활자 가이드(폭 82px)가 줄 맨 앞과 맨 뒤에서 화면 밖으로 잘리지 않게 글 여백을 넓힌다 */
-  .jr-paper { padding-left: 44px; padding-right: 44px; }
+  .jr[data-stage="write"] { padding-bottom: var(--kb, 0px); }
+  .jr-paper { padding-left: 44px; padding-right: 44px; padding-bottom: calc(24px + max(0px, var(--tabbar-h, 0px) - var(--kb, 0px))); }
   .jr-paper .ts-bare { margin-left: -44px; margin-right: -44px; --ts-pad: 44px; }
 }
 
@@ -427,7 +431,7 @@
 /* 보관함 목록: 달마다 쌓인 종이. 누르면 그 자리에서 펼쳐진다. 접힘은 펼침보다 짧다 */
 .ja-month-name { transition: opacity 0.16s ease-out; }
 .ja-month:active .ja-month-name { opacity: 0.55; }
-.ja { flex: 1; min-height: 0; width: 100%; max-width: 560px; margin: 0 auto; overflow-y: auto; overscroll-behavior: contain; padding: 8px 24px 40px; outline: none; color: var(--ink); font-family: var(--font-serif);
+.ja { flex: 1; min-height: 0; width: 100%; max-width: 560px; margin: 0 auto; overflow-y: auto; overscroll-behavior: contain; padding: 8px 24px calc(40px + var(--tabbar-h, 0px)); outline: none; color: var(--ink); font-family: var(--font-serif);
   background: var(--sheet-bg);
   animation: ja-in 0.3s cubic-bezier(0.23, 1, 0.32, 1) both; }
 @keyframes ja-in { from { opacity: 0; transform: translateY(12px); } }
@@ -597,11 +601,12 @@
    조건은 lib/client/padLandscape.ts와 같다. scroll-padding은 Journal.tsx의 slotLeft도 읽는다 */
 @media (min-width: 1024px) and (orientation: landscape) and (pointer: coarse) {
   .jr { --slot: min(50vw - 24px, 600px); --sheet: calc(var(--slot) - 24px); }
-  .jr-top:not([data-wide]) { max-width: calc(var(--slot) * 2 - 24px); padding-inline: 0 200px; }
+  .jr-top:not([data-wide]) { max-width: calc(var(--slot) * 2 - 24px); padding-inline: 0; }
   .jr-rail { align-items: stretch; padding: 0 calc(50vw - var(--slot)) 16px 50vw; scroll-padding-left: 50vw; }
   .jr-slot { width: var(--slot); padding: 0 12px; scroll-snap-align: start; }
   .jr-rail:has(> .jr-slot:only-child) { padding-inline: calc(50vw - var(--slot) / 2); scroll-padding-left: 0; }
-  .jr-paper { height: 100%; max-height: none; }
+  .jr[data-stage="write"] { padding-bottom: var(--kb, 0px); }
+  .jr-paper { height: 100%; max-height: none; padding-bottom: calc(28px + max(0px, var(--tabbar-h, 0px) - var(--kb, 0px))); }
   .jr-slot:has(+ .jr-slot > .jr-on) > .jr-paper { transform: none; opacity: 1; transition: transform 0.5s var(--ease-out-expo), opacity 0.4s ease; }
   .jr-slot:has(+ .jr-slot > .jr-on) .jr-type { animation: jr-type 0.55s steps(14, end) calc(0.15s + var(--n, 0) * 0.16s) both; }
   .tp-3d .tp-shelf-title { font-size: 26px; }

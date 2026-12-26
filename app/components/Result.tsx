@@ -416,7 +416,7 @@ export default function Result({ result, hasMyOtt, onGo, onRetry, onFeedback, co
         </p>
       </div>
       {/* 폰: 보러 가기는 화면 아래에 붙어 있다. 맨 끝까지 내리면 출처 글 아래 제자리에 선다 */}
-      <div className="sticky bottom-0 z-10 mt-6 lg:hidden">
+      <div className="tab-lift sticky z-10 mt-6 lg:hidden">
         <WatchRow variant="bar" providers={m.providers} title={m.title} onGo={onGo} />
       </div>
     </div>

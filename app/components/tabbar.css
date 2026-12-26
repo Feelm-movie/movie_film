@@ -1,11 +1,11 @@
-/* 탭 바 (TabBar.tsx). 폰: 화면 아래 가운데에 뜬 알약 모양. 웹: 오른쪽 위의 작은 묶음 */
+/* 탭 바 (TabBar.tsx). 폰과 아이패드(손으로 누르는 화면): 아래 가운데에 뜬 알약 모양. PC(1024px~, 마우스): 오른쪽 위의 작은 묶음 */
 /* --tabbar-h: 탭 바가 차지하는 세로 자리(알약 52 + 위 6 + 아래 10 + 홈 표시줄). 내용이 알약 밑으로 들어가지 않게 이만큼 비운다 */
 :root { --tabbar-h: calc(68px + env(safe-area-inset-bottom)); }
 .tabbar {
   position: fixed;
   z-index: 56;
   display: flex;
-  animation: tabbar-in 0.3s var(--ease-out-expo) both;
+  animation: tabbar-in 0.3s var(--ease-out-expo) backwards;
 }
 /* 닫힘은 열림보다 짧게. 끝나면 TabBar.tsx가 화면에서 뺀다 */
 .tabbar-out { animation: tabbar-out 0.16s cubic-bezier(0.23, 1, 0.32, 1) both; pointer-events: none; }
@@ -23,50 +23,66 @@
 .tabbar-item[aria-current="page"] { color: var(--color-amber); font-weight: 500; }
 @media (hover: hover) and (pointer: fine) { .tabbar-item:hover { color: var(--color-ink); } .tabbar-item[aria-current="page"]:hover { color: var(--color-amber-soft); } }
 
-/* 폰 (12/22 태오): 화면 폭을 다 쓰는 막대 대신 가운데에 뜬 알약. 유리 효과 없이 불투명한 바탕 */
-@media (max-width: 1023px) {
-  .tabbar {
-    left: 50%;
-    bottom: calc(10px + env(safe-area-inset-bottom));
-    width: 208px;
-    height: 52px;
-    padding: 3px;
-    gap: 4px;
-    translate: -50% 0;
-    background: var(--color-surface-2);
-    border: 1px solid var(--color-line);
-    border-radius: 9999px;
-    box-shadow: 0 6px 20px rgb(0 0 0 / 0.28);
-  }
-  /* 고른 칸 뒤의 옅은 바탕. 탭을 바꾸면 옆으로 미끄러진다 */
-  .tabbar::before {
-    content: "";
-    position: absolute;
-    top: 3px;
-    bottom: 3px;
-    left: 3px;
-    width: calc(50% - 5px);
-    border-radius: 9999px;
-    background: color-mix(in srgb, var(--color-ink) 8%, transparent);
-    transition: transform 0.26s cubic-bezier(0.23, 1, 0.32, 1);
-  }
-  .tabbar[data-tab="journal"]::before { transform: translateX(calc(100% + 4px)); }
-  .tabbar-item { position: relative; flex: 1; gap: 7px; font-size: 13px; border-radius: 9999px; }
-  .tabbar-item svg { width: 20px; height: 20px; }
+/* 폰 (12/22 태오)과 아이패드(12/26 태오): 화면 폭을 다 쓰는 막대 대신 아래 가운데에 뜬 알약. 유리 효과 없이 불투명한 바탕 */
+.tabbar {
+  left: 50%;
+  bottom: calc(10px + env(safe-area-inset-bottom));
+  width: 208px;
+  height: 52px;
+  padding: 3px;
+  gap: 4px;
+  translate: -50% 0;
+  transition: translate 0.32s var(--ease-out-expo); /* 나타날 때. 숨을 때는 더 짧다 */
+  background: var(--color-surface-2);
+  border: 1px solid var(--color-line);
+  border-radius: 9999px;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.28);
 }
+/* 고른 칸 뒤의 옅은 바탕. 탭을 바꾸면 옆으로 미끄러진다 */
+.tabbar::before {
+  content: "";
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: 3px;
+  width: calc(50% - 5px);
+  border-radius: 9999px;
+  background: color-mix(in srgb, var(--color-ink) 8%, transparent);
+  transition: transform 0.26s cubic-bezier(0.23, 1, 0.32, 1);
+}
+.tabbar[data-tab="journal"]::before { transform: translateX(calc(100% + 4px)); }
+.tabbar-item { position: relative; flex: 1; gap: 7px; font-size: 13px; border-radius: 9999px; }
+.tabbar-item svg { width: 20px; height: 20px; }
 @keyframes tabbar-in { from { opacity: 0; transform: translateY(8px); } }
 @keyframes tabbar-out { to { opacity: 0; transform: translateY(6px); } }
 
-@media (min-width: 1024px) {
+/* 읽어 내려가는 동안 숨기 (12/26 태오, lib/client/tabbarHide.ts). 자판으로 초점을 옮겨 오면 도로 나온다.
+   숨어도 화면 높이는 바뀌지 않는다: 읽는 화면은 처음부터 바닥까지 깔려 있고 탭 바가 그 위에 떠 있다 */
+:root[data-tabbar="hidden"] .tabbar:not(:has(:focus-visible)) {
+  translate: -50% calc(100% + 24px + env(safe-area-inset-bottom));
+  transition: translate 0.2s cubic-bezier(0.23, 1, 0.32, 1);
+  pointer-events: none;
+}
+/* 결과 화면 아래의 "보러 가기" 막대: 탭 바 위에 서 있다가, 탭 바가 숨으면 그 자리로 내려온다. 아래는 바탕색으로 덮어 글이 비치지 않는다.
+   translate로 내리면 스크롤 길이가 그만큼 늘어나 끝에서 화면이 튄다. 그래서 붙는 자리(bottom)를 옮긴다 */
+.tab-lift { bottom: var(--tabbar-h); transition: bottom 0.32s var(--ease-out-expo); }
+.tab-lift::after { content: ""; position: absolute; inset: 100% 0 auto; height: var(--tabbar-h); background: var(--color-bg); }
+:root[data-tabbar="hidden"] .tab-lift { bottom: env(safe-area-inset-bottom); transition: bottom 0.2s cubic-bezier(0.23, 1, 0.32, 1); }
+
+@media (min-width: 1024px) and (pointer: fine), (min-width: 1024px) and (pointer: none) {
   :root { --tabbar-h: 0px; }
-  .tabbar { inset: 12px 24px auto auto; height: 44px; padding: 0 4px; gap: 2px; background: var(--color-surface); border: 1px solid var(--color-line); border-radius: 9999px; }
-  .tabbar-item { gap: 6px; padding: 0 14px; font-size: 13px; }
+  .tabbar,
+  :root[data-tabbar="hidden"] .tabbar:not(:has(:focus-visible)) { translate: none; transition: none; pointer-events: auto; }
+  .tabbar::before { content: none; }
+  .tabbar { inset: 12px 24px auto auto; width: auto; box-shadow: none; height: 44px; padding: 0 4px; gap: 2px; background: var(--color-surface); border: 1px solid var(--color-line); border-radius: 9999px; }
+  .tabbar-item { flex: none; gap: 6px; padding: 0 14px; font-size: 13px; }
   .tabbar-item svg { width: 18px; height: 18px; }
 }
 /* 움직임 줄이기: 위치는 움직이지 않고 투명도만 바꾼다(닫힘 끝을 알리는 신호는 남아야 한다) */
 @media (prefers-reduced-motion: reduce) {
-  .tabbar { animation: tabbar-fade 0.12s linear both; }
+  .tabbar { animation: tabbar-fade 0.12s linear backwards; }
   .tabbar-out { animation: tabbar-fade 0.1s linear reverse both; }
   .tabbar::before, .tabbar-item { transition: none; }
+  .tabbar, .tab-lift, :root[data-tabbar="hidden"] .tabbar:not(:has(:focus-visible)), :root[data-tabbar="hidden"] .tab-lift { transition: none; }
 }
 @keyframes tabbar-fade { from { opacity: 0; } }

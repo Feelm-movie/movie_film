@@ -91,6 +91,7 @@ import TypewriterPick from "./TypewriterPick";
 import "@/app/fonts/record/record.css"; // 기록 글씨
 import "./journal.css";
 import { isPadLandscape } from "@/lib/client/padLandscape";
+import { hideTabBar, showTabBar } from "@/lib/client/tabbarHide";
 
 /** 그 장을 제자리에 세우는 스크롤 위치. 한 장씩 볼 때는 화면 가운데, 두 장을 펼친 화면(journal.css의 scroll-padding)에서는 오른쪽 자리다 */
 const slotLeft = (r: HTMLElement, el: HTMLElement) => {
@@ -480,6 +481,11 @@ export default function Journal({
       vv.removeEventListener("scroll", measure);
     };
   }, []);
+  // 탭 바: 자판이 올라와 있는 동안 숨기고, 장이나 화면이 바뀌면 꺼내 둔다(짧은 장은 스크롤이 없어 되돌려서 꺼낼 수 없다)
+  useEffect(() => {
+    if (kb) hideTabBar();
+    else showTabBar();
+  }, [kb, stage, active]);
   const follow = () => {
     // 두 장을 펼친 화면에서는 왼쪽 장에 쓰고 있을 수도 있어서, 보고 있는 장에 없으면 쓰는 칸이 있는 장을 찾는다
     const row =
@@ -494,7 +500,12 @@ export default function Journal({
     const r = row.getBoundingClientRect();
     const gap = 12;
     let top = 0;
-    if (r.bottom > box.bottom - gap) top = r.bottom - box.bottom + gap;
+    // 종이 바닥에는 탭 바가 떠 있다. 그 몫의 여백(journal.css)만큼 위로 본다
+    const floor =
+      box.bottom -
+      gap -
+      Math.max(0, parseFloat(getComputedStyle(paper).paddingBottom) - 28);
+    if (r.bottom > floor) top = r.bottom - floor;
     else if (r.top < box.top + gap) top = r.top - box.top - gap;
     if (top) paper.scrollBy({ top, behavior: calm ? "auto" : "smooth" });
   };
@@ -737,6 +748,7 @@ export default function Journal({
       aria-modal="true"
       aria-label={j.title}
       data-paper={paper}
+      data-stage={stage}
       style={
         {
           "--tw-case": TYPEWRITERS.find((t) => t.id === typewriter)?.body,
@@ -955,6 +967,7 @@ export default function Journal({
                   <article
                     className={`jr-paper ${i === active ? "jr-on" : ""}`}
                     data-still={still === p.id || undefined}
+                    data-tabhide=""
                     // 종이의 빈 곳을 누르면 바로 쓰기 시작한다(12/22 태오). 누른 그 순간에 입력 칸이 생기고 초점이 가야 폰 키보드가 올라온다
                     onClick={(e) => {
                       // 두 장을 펼친 화면에서는 왼쪽 장도 보고 있는 장이다

@@ -173,6 +173,7 @@ export default function JournalArchive({
   return (
     <div
       className={`ja no-scrollbar ${leaving ? "ja-leaving" : ""}`}
+      data-tabhide=""
       data-view={view}
       data-picked={(grid && open.size > 0) || undefined}
       ref={list}
