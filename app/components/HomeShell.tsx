@@ -1183,6 +1183,7 @@ export default function HomeShell() {
       <main
         ref={scroller}
         data-split={split}
+        data-tabhide={phase === "result" ? "" : undefined}
         className="no-scrollbar relative flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-clip pt-[68px] [mask-image:linear-gradient(to_bottom,transparent_0,transparent_16px,black_68px)]"
       >
         {/* 웹: 창이 높으면 내용이 위에 몰리고 아래가 텅 비어서(11/30 태오 시안), 남는 높이의 절반 + 창 높이의 5%만큼 내용을 내린다.
@@ -1373,9 +1374,17 @@ export default function HomeShell() {
             />
           )}
         </div>
+        {/* 결과 화면은 바닥까지 깔고 탭 바를 그 위에 띄운다(읽는 동안 숨으므로). 맨 끝까지 내리면 이 빈칸 덕에 글이 탭 바에 가리지 않는다 */}
+        {phase === "result" && (
+          <div
+            aria-hidden
+            className="shrink-0"
+            style={{ height: "var(--tabbar-h)" }}
+          />
+        )}
       </main>
-      {/* 폰: 탭 바가 내용을 가리지 않게 그 높이만큼 비운다. 웹에서는 0이다 (tabbar.css) */}
-      {tabs && (
+      {/* 폰과 아이패드: 탭 바가 내용을 가리지 않게 그 높이만큼 비운다. PC에서는 0이다 (tabbar.css) */}
+      {tabs && phase !== "result" && (
         <div
           aria-hidden
           className="shrink-0"
