@@ -58,17 +58,6 @@ test.describe("결과 화면의 빈 값 처리", () => {
     expect(await overflowsSideways(page)).toBe(false);
   });
 
-  test("구독으로 못 보고 따로 결제해야 하는 곳은 '결제하고 보기'로 알려 준다", async ({ page }) => {
-    if ((page.viewportSize()?.width ?? 0) < 768) await page.setViewportSize({ width: 360, height: 740 }); // 가장 좁은 폰에서도 글자가 잘리지 않아야 한다
-    await mockApi(page, { recommend: recommendOk({ providers: [provider("coupang", { paid: true }), provider("wavve", { paid: true })] }) });
-    await goToResult(page);
-    const links = page.getByRole("link", { name: new RegExp(copy.result.watch.goPaidShort) }).filter({ visible: true });
-    await expect(links).toHaveCount(2);
-    await expect(page.getByRole("link", { name: new RegExp(copy.result.watch.goShort) }).filter({ visible: true })).toHaveCount(0);
-    for (const label of await links.locator("span.truncate").all()) expect(await label.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
-    expect(await overflowsSideways(page)).toBe(false);
-  });
-
   test("볼 수 있는 곳이 여러 곳이면 모두 보러 가기로 나온다. PC에서는 개수도 알려 준다", async ({ page }) => {
     await mockApi(page, { recommend: recommendOk({ providers: [provider("netflix"), provider("wavve"), provider("watcha")] }) });
     await goToResult(page);

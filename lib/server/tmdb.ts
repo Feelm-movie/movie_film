@@ -186,8 +186,9 @@ export function coupangOf(id: number): string | null {
       coupangMap = null;
     }
   }
-  // 제목이나 감독 표기가 달라 위 표가 놓친 구독 작품은 ott-links.json의 coupang에 더 이어 두었다(match-ott-links.py)
-  const hit = coupangMap?.[String(id)] ?? getLinks().coupang?.[String(id)];
+  // ott-links.json의 coupang이 먼저다: 위 표가 놓친 구독 작품과, 위 표의 번호가 내려가 다른 번호로 다시 이은 작품(match-ott-links.py)
+  const hit = getLinks().coupang?.[String(id)] ?? coupangMap?.[String(id)];
+  if (getLinks().absent?.[String(id)]?.includes("coupang")) return null; // 열어 보니 내려간 작품(coupang-gone.json)
   if (!hit?.cp || (hit.expires && Date.parse(hit.expires) < Date.now())) return null;
   return `https://www.coupangplay.com/content/${hit.cp}`;
 }

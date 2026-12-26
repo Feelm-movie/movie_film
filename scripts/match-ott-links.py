@@ -1,5 +1,6 @@
 """OTT 작품 번호와 추천 영화를 맞춰 보러 가기 주소 표(data/local/ott-links.json)를 만든다.
 먼저: node --env-file=.env.local scripts/collect-ott-links.mjs   그다음: python scripts/match-ott-links.py
+쿠팡플레이에서 내려간 작품을 발견하면 data/local/coupang-gone.json에 번호를 적고 이 파일을 다시 돌린다
 쿠팡플레이는 collect-coupang.mjs가 만든 data/local/coupang-catalog.json(깃에 없음)이 있어야 한다.
 볼 곳을 찾는 순서: 구독으로 볼 수 있는 곳 → 따로 결제하는 곳(paid) → 끝까지 없으면 absent만 남아 서버가 버튼을 숨기고 추천에서 뺀다.
 제목이 같은 것만으로는 잇지 않는다. 감독, 배우, 상영 시간, 연도 가운데 맞는 근거가 있어야 하고, 견줄 수 있는데 어긋나면 버린다
@@ -48,6 +49,9 @@ def same(a,b):
     if min(len(x),len(y))<2: return False
     return SM(x,y)>=(.75 if min(len(x),len(y))>=4 else .85) and SM(rom(a),rom(b))>=.45
 o=J(R+'otts.json')['otts']; cp=J(R+'coupang-matched.json')['movies']
+# 열어 보니 내려간(404) 쿠팡플레이 작품. 쿠팡플레이는 한꺼번에 불러 확인하는 것을 막으므로(12/26) 발견한 것만 손으로 적는다
+gone=set(J(R+'coupang-gone.json')['gone'])
+cpgone={i for i,v in cp.items() if v['cp'] in gone}; cp={i:v for i,v in cp.items() if i not in cpgone}
 T={x['id']:x for x in rows(S+'/tmdb.jsonl') if not x.get('gone')}
 for x in T.values():
     x['names']=[x['t'],x['ot']]+x['alt']; x['yr']=int((x.get('y') or '0')[:4] or 0)
@@ -157,7 +161,7 @@ def other(x,i):
 def cpmatch(kind,pool=None):
     best=collections.defaultdict(list)
     for c,x in J(R+'coupang-catalog.json')['titles'].items():
-        if x.get('as')!='MOVIE' or (x.get('availability')=='TVOD')!=(kind=='TVOD'): continue
+        if c in gone or x.get('as')!='MOVIE' or (x.get('availability')=='TVOD')!=(kind=='TVOD'): continue
         t=re.sub(r'\s*(\((더빙|자막|감독판|무삭제판?|4K|\d{4})\)|리마스터링|무삭제( 감독판)?)\s*$','',x['title'])
         y={'name':t,'dir':x.get('directors') or [],'act':x.get('actors') or [],'year':x.get('year'),'min':x.get('runtime') or 0}
         g=sorted(((judge(y,i),i) for i in idx.get(norm(t),set())|ldx.get(loose(t),set())|{j for n in y['dir'] for j in pdx.get(nm(n),())} if pool is None or i in pool),reverse=True); g=[a for a in g if a[0][0]>=2]
@@ -165,7 +169,7 @@ def cpmatch(kind,pool=None):
     return {i:max(v,key=lambda a:a[:3]) for i,v in best.items()}
 sub={i:v for i,v in cpmatch('SVOD').items() if i not in cp}; cp=set(cp)|set(sub)
 print('쿠팡 구독 더 이음',len(sub)); [print('  ',T[i]['t'],T[i]['yr'],T[i]['rt'],'||',v[3]['title'],v[3].get('year'),v[3].get('runtime'),v[3].get('directors'),v[4]) for i,v in sub.items()]
-absent=collections.defaultdict(list); found=collections.defaultdict(list); listed={i:set(o.get(i) or [])|{KR[p] for p in T[i]['sub'] if p in KR} for i in T}
+absent=collections.defaultdict(list); found=collections.defaultdict(list); listed={i:set(o.get(i) or [])|{KR[p] for p in T[i]['sub'] if p in KR}|({'coupang'} if i in cpgone-set(sub) else set()) for i in T}
 for k in('tving','watcha'):
     owner={v[k]:i for i,v in links.items() if k in v}; byt=collections.defaultdict(list); unsure=0
     for x in rows(f'{S}/{k}.jsonl'):
@@ -175,13 +179,16 @@ for k in('tving','watcha'):
         if any(x['id'] not in owner and not other(x,i) for t in T[i]['names'] if loose(t) for x in byt.get(loose(t),[])): unsure+=1
         else: absent[i].append(k)
     print(k,'목록에 없음',sum(k in v for v in absent.values()),'가릴 수 없어 남겨 둠',unsure)
+for i in cpgone-set(sub):
+    if i in T: absent[i].append('coupang')
+print('쿠팡플레이에서 내려감',len(cpgone),'그중 다른 번호로 다시 이음',len(cpgone&set(sub)))
 # 볼 곳이 하나도 안 남은 영화는 티빙, 왓챠 실제 목록에서 찾은 곳을 대신 잇는다(TMDB가 빠뜨린 곳)
 for i,a in absent.items():
     if i not in cp and not listed[i]-set(a):
         g=[k for k in('tving','watcha') if k in links.get(i,{})]
         if g: found[i]=g
 # 그래도 없으면 따로 결제해서 볼 수 있는 곳을 찾는다. 쿠팡플레이는 작품 목록(collect-coupang.mjs)과 맞춰 정확한 번호로,
-# 웨이브는 목록을 받을 수 없어 TMDB의 구매, 대여 정보로(주소는 검색). 화면은 "결제하고 보기"로 적고 내 OTT로 치지 않는다
+# 웨이브는 목록을 받을 수 없어 TMDB의 구매, 대여 정보로(주소는 검색). 화면에는 똑같이 "보러 가기"로 나오고(결제는 OTT 화면에서 사용자가 정한다, 12/26 태오) 내 OTT로 치지 않는다
 paid=collections.defaultdict(dict); need={i for i,a in absent.items() if i not in cp and not listed[i]-set(a) and i not in found}
 soon=(datetime.date.today()+datetime.timedelta(days=60)).isoformat()
 for i,v in cpmatch('TVOD',need).items():
