@@ -1125,6 +1125,13 @@ export default function HomeShell() {
       ? "speaking"
       : "idle";
   const orbTop = phase === "input" || phase === "welcome" ? 36 : 12;
+  // 가로로 든 아이패드에서 왼쪽(오브와 말)과 오른쪽(적거나 고를 것) 두 단으로 나누는 단계. 모양은 home.css 끝의 [data-split]
+  const split =
+    phase === "input"
+      ? "input"
+      : phase === "reading" || phase === "finding" || phase === "direction"
+        ? "ask"
+        : undefined;
   const tabs =
     journal || ((phase === "input" || phase === "result") && ottReady);
 
@@ -1175,6 +1182,7 @@ export default function HomeShell() {
       {/* 헤더 높이만큼 위 여백을 두고 화면 맨 위부터 차지한다. 스크롤해 올라간 내용은 로고 아래에서 선으로 잘리지 않고 서서히 사라진다 */}
       <main
         ref={scroller}
+        data-split={split}
         className="no-scrollbar relative flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-clip pt-[68px] [mask-image:linear-gradient(to_bottom,transparent_0,transparent_16px,black_68px)]"
       >
         {/* 웹: 창이 높으면 내용이 위에 몰리고 아래가 텅 비어서(11/30 태오 시안), 남는 높이의 절반 + 창 높이의 5%만큼 내용을 내린다.
@@ -1193,7 +1201,7 @@ export default function HomeShell() {
         {/* 오브: 한 개를 계속 써서, 화면이 바뀌어도 끊기지 않고 이어진다. 결과에서는 말 걸기 옆의 작은 오브가 대신한다 (v1 시안) */}
         {phase !== "result" && (
           <div
-            className="relative mx-auto w-40 shrink-0 transition-[height,margin] duration-700 ease-(--home-ease-linger) motion-reduce:transition-none"
+            className="home-orb relative mx-auto w-40 shrink-0 transition-[height,margin] duration-700 ease-(--home-ease-linger) motion-reduce:transition-none"
             // 세로가 짧은 폰에서는 오브 칸을 줄인다(home.css의 --home-orb-*). 입력창이 화면 안에 들어오게 하려는 것이다
             style={{
               height: big ? "var(--home-orb-box, 132px)" : 48,
@@ -1217,7 +1225,7 @@ export default function HomeShell() {
         <div
           // 저장된 내 OTT를 읽기 전(ottReady 전)에는 내용을 숨겨 둔다. 처음 온 사람에게 첫 화면이 잠깐 보였다가 질문 화면으로 바뀌는 깜빡임을 막는다.
           // 글자는 HTML에 그대로 있어서 검색엔진에는 읽힌다
-          className={`mx-auto flex w-full max-w-[560px] shrink-0 grow flex-col transition-opacity ease-(--home-ease-exit) motion-reduce:transition-none ${phase === "result" ? "lg:max-w-[880px]" : ""} ${ottReady ? "" : "invisible"}`}
+          className={`home-body mx-auto flex w-full max-w-[560px] shrink-0 grow flex-col transition-opacity ease-(--home-ease-exit) motion-reduce:transition-none ${phase === "result" ? "lg:max-w-[880px]" : ""} ${ottReady ? "" : "invisible"}`}
           style={{
             opacity: leaving ? 0 : 1,
             transitionDuration: `${LEAVE_MS}ms`,
@@ -1272,7 +1280,7 @@ export default function HomeShell() {
           {(phase === "reading" ||
             phase === "finding" ||
             phase === "direction") && (
-            <div className="flex flex-1 flex-col px-4 pb-6">
+            <div className="home-ask flex flex-1 flex-col px-4 pb-6">
               {/* 사용자가 한 말. 마음이 드러나는 대목에는 밑줄을 긋는다 */}
               <p className="mx-auto mt-4 max-w-[320px] text-center text-base leading-relaxed text-ink-muted">
                 “

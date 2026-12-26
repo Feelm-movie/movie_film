@@ -26,6 +26,7 @@ import {
   typewriterSound,
   type TypewriterId,
 } from "@/lib/client/typewriter";
+import { isPadLandscape } from "@/lib/client/padLandscape";
 
 // 타자기 고르기, 실시간 3D 장면 (12/21 태오). 가게 진열장에서 물건을 고르는 흐름이다:
 // ① 들어서면 멀리서 책장이 보이고 카메라가 다가온다(버튼 없이 바로. 누르면 바로 끝난다)
@@ -139,6 +140,8 @@ export default function ShelfScene({
   // 책장은 왼쪽에서 오른쪽으로 이어진다. 쓰던 타자기가 있는 책장에서 시작한다
   const [shelf, setShelf] = useState(() => shelfOf(current));
   const [sliding, setSliding] = useState(false);
+  // 가로로 든 아이패드에서는 책장 두 개를 한 화면에 세운다(12/26 태오 시안). 넘길 책장이 없으니 화살표와 점도 없다
+  const [both, setBoth] = useState(isPadLandscape);
   const firstShelf = useRef(shelf);
   const swipe = useRef<{ x: number; y: number } | null>(null);
   const swiped = useRef(false); // 밀어 넘긴 손짓이 타자기 누르기로 이어지지 않게
@@ -712,6 +715,7 @@ export default function ShelfScene({
       const restTarget = new THREE.Vector3(0, meta.shelf.h * 0.6, 0);
       const pose = { pos: new THREE.Vector3(), tgt: new THREE.Vector3() };
       let shelfIdx = firstShelf.current;
+      let bothShelves = isPadLandscape();
       // 위에 얹힌 글(여는 말)과 아래 탭 막대가 차지하는 높이. 화면 크기가 바뀔 때만 다시 잰다
       // (여는 말이 고르라는 말로 바뀔 때 다시 재면 카메라가 튄다. 글이 없는 살펴보기에서는 마지막 값을 쓴다)
       const room = { top: 0, bottom: 0 };
@@ -733,7 +737,7 @@ export default function ShelfScene({
             (meta.shelf.w * 0.58) / (half * a),
           ) * 1.02;
         const tgt = restTarget.clone();
-        tgt.x += DX * shelfIdx;
+        tgt.x += bothShelves ? DX / 2 + 0.05 : DX * shelfIdx;
         // 스탠드가 글과 겹치면(12/26 아이패드, PC) 책장을 글 아래로 내리고, 아래가 모자라면 그만큼 물러난다
         const h = Math.max(el.clientHeight, 1);
         const top = Math.max(0.25, 1 - (2 * (room.top + 12)) / h);
@@ -743,6 +747,7 @@ export default function ShelfScene({
           dist = Math.max(d, (LAMP_TOP + 0.04) / (half * (top - low)));
           tgt.y = LAMP_TOP - top * half * dist;
         }
+        if (bothShelves) dist = Math.max(dist * 1.08, 1.92 / (half * a)); // 두 책장의 양 끝과 바닥이 화면 안에 들어오게
         return { pos: tgt.clone().addScaledVector(restDir, dist), tgt };
       };
       const front = (t: Tw) => {
@@ -847,7 +852,7 @@ export default function ShelfScene({
         const list: Spot[] = [];
         const p = new THREE.Vector3();
         for (const t of tws.values()) {
-          if (t.shelf !== shelfIdx) continue;
+          if (!bothShelves && t.shelf !== shelfIdx) continue;
           let x0 = 1,
             y0 = 1,
             x1 = -1,
@@ -876,7 +881,7 @@ export default function ShelfScene({
             h,
           });
         }
-        if (shelfIdx === 0 && cards3.length) {
+        if ((bothShelves || shelfIdx === 0) && cards3.length) {
           // 서랍과 그 위로 보이는 포스터
           let x0 = 1,
             y0 = 1,
@@ -1045,6 +1050,9 @@ export default function ShelfScene({
         const w = el.clientWidth;
         const h = el.clientHeight;
         if (!w || !h) return;
+        // 아이패드를 돌리면 한 화면에 세우는 책장 수가 바뀐다
+        bothShelves = isPadLandscape();
+        setBoth(bothShelves);
         renderer.setSize(w, h, false);
         camera.aspect = w / h;
         camera.updateProjectionMatrix();
@@ -1364,7 +1372,7 @@ export default function ShelfScene({
   }, [zoom]);
 
   const turn = (i: number) => {
-    if (away || panning || sliding || i < 0 || i >= SHELVES || i === shelf)
+    if (both || away || panning || sliding || i < 0 || i >= SHELVES || i === shelf)
       return;
     setShelf(i);
     api.current?.shelf(i);
@@ -1689,7 +1697,7 @@ export default function ShelfScene({
         )}
       </div>
       {/* 책장 넘기기: 옆으로 밀거나 가장자리 화살표를 누른다. 아래 점은 지금 몇 번째 책장인지 알려 준다 */}
-      {!away && !panning && ready && (
+      {!both && !away && !panning && ready && (
         <>
           {shelf > 0 && (
             <button

@@ -140,7 +140,7 @@ export default function Result({ result, hasMyOtt, onGo, onRetry, onFeedback, co
   return (
     // 넓은 화면의 행: 말 걸기 / 카드 / 보러 가기. 오른쪽 칸(고른 이유~의견)이 길어지면 남는 높이는 마지막 행이 받는다.
     // 그러지 않으면 의견 칸이 펼쳐질 때 카드 행이 같이 늘어나 왼쪽의 "볼 수 있는 곳"이 아래로 밀린다
-    <div className="flex flex-col lg:pb-6 lg:grid lg:grid-cols-[320px_minmax(0,1fr)] lg:grid-rows-[auto_auto_1fr] lg:items-start lg:gap-x-8 lg:px-4">
+    <div className="home-result flex flex-col lg:pb-6 lg:grid lg:grid-cols-[320px_minmax(0,1fr)] lg:grid-rows-[auto_auto_1fr] lg:items-start lg:gap-x-8 lg:px-4">
       {/* 말 걸기 (AI가 쓴 문장). 작은 오브가 말하는 것처럼 왼쪽에 둔다 */}
       {/* 카드 뒤의 빛 번짐(home-ambient)이 위로 퍼져도 글이 그 아래에 깔리지 않게 한 층 위에 둔다 */}
       <div className="home-rise relative z-1 flex items-start gap-3 px-4 pt-2 lg:col-span-2 lg:px-0">
