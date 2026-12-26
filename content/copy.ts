@@ -240,6 +240,7 @@ export const copy = {
     erased: "기록을 지웠어요",
     // 기록을 이미지로 (12/26 태오): 이미지에는 버튼 없이 종이, 포스터, 글만 들어간다
     image: "이미지로 저장",
+    imageOffer: "이 기록, 이미지로도 남겨 볼까요?", // 글을 막 찍은 뒤에 올라오는 카드
     imageTitle: "기록 이미지",
     imageAlt: (title: string) => `${title} 기록 이미지`,
     imageFoot: "저마다의 삶에 저마다의 영화",

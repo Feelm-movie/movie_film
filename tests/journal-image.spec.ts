@@ -94,6 +94,39 @@ test.describe("기록 이미지", () => {
     await expect(preview(page).getByRole("img")).toBeVisible();
   });
 
+  test("글을 막 찍으면 이미지 카드가 한 번 올라오고, 다른 장으로 넘기면 사라진다", async ({
+    page,
+  }) => {
+    const jr = await openPaper(page, sheet("계단 장면이 오래 남았다"), false);
+    const offer = jr.getByRole("region", { name: j.imageTitle });
+    await expect(jr.getByRole("button", { name: j.image })).toBeVisible();
+    await expect(offer).toBeHidden(); // 예전 기록을 볼 때는 권하지 않는다
+
+    const print = async (text: string) => {
+      await jr.getByRole("button", { name: j.edit }).click();
+      await jr.getByRole("textbox", { name: j.after }).fill(text);
+      await jr.getByRole("button", { name: j.save }).click();
+      await expect(offer).toBeVisible({ timeout: 15_000 });
+    };
+    await print("비 오는 장면이 오래 남았다");
+    await offer.getByRole("button", { name: j.image }).click();
+    await expect(preview(page).getByRole("img")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(preview(page)).toBeHidden();
+    await expect(offer).toBeHidden();
+
+    await print("비 오는 장면이 더 오래 남았다");
+    await offer.getByRole("button", { name: j.imageClose }).click();
+    await expect(offer).toBeHidden();
+
+    await print("다시 봐도 비 오는 장면이다");
+    await jr.getByRole("button", { name: j.next }).click();
+    await expect(offer).toBeHidden();
+    await jr.getByRole("button", { name: j.prev }).click();
+    await expect(jr.getByText("다시 봐도 비 오는 장면이다")).toBeInViewport();
+    await expect(offer).toBeHidden();
+  });
+
   test("긴 글은 여러 장으로 나뉘고, 영화 없는 기록도 이미지가 된다", async ({
     page,
   }) => {
