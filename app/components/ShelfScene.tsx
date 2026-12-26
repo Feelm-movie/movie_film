@@ -99,6 +99,7 @@ export default function ShelfScene({
   onArchive,
   onPick,
   onFail,
+  onLost,
 }: {
   /** 처음이면 카메라가 멀리서 다가오고, 타자기를 바꾸러 왔으면 바로 책장이다 */
   start: "intro" | "shelf";
@@ -114,6 +115,8 @@ export default function ShelfScene({
   onPick: (id: TypewriterId) => void;
   /** 3D를 그릴 수 없는 기기에서는 부모가 그림 방식으로 바꾼다 */
   onFail: () => void;
+  /** 그리던 3D 화면을 기기가 거둬 갔을 때 */
+  onLost: () => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const model = useRef<HTMLButtonElement>(null);
@@ -141,6 +144,7 @@ export default function ShelfScene({
   const swiped = useRef(false); // 밀어 넘긴 손짓이 타자기 누르기로 이어지지 않게
   const [leaving, setLeaving] = useState(false);
   const fail = useRef(onFail);
+  const lost = useRef(onLost);
   const posterList = useRef(posters);
   // 펼친 포스터 목록: 한 장을 빼면 이 화면에서 바로 사라진다(부모는 저장만 한다)
   const [shown, setShown] = useState(() => posters.slice(0, DRAWER_SHOWN));
@@ -213,6 +217,7 @@ export default function ShelfScene({
   const land = useRef(() => {});
   useEffect(() => {
     fail.current = onFail;
+    lost.current = onLost;
     land.current = () => {
       setChosen(first.current);
       setZoom(true);
@@ -274,6 +279,10 @@ export default function ShelfScene({
       renderer.toneMappingExposure = 0.95;
       renderer.setClearColor(0x0b0a09);
       const canvas = renderer.domElement;
+      // 나가면서 스스로 놓아준 것(dead)은 세지 않는다
+      canvas.addEventListener("webglcontextlost", () => {
+        if (!dead) lost.current();
+      });
       canvas.className = "tp-canvas";
       canvas.setAttribute("aria-hidden", "true");
 

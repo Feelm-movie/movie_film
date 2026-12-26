@@ -39,7 +39,10 @@ import {
   deletePages,
   inkSpot,
   NOTE_MAX,
+  draftDays,
+  loadDrafts,
   loadJournal,
+  saveDraft,
   pageOfMovie,
   paperDate,
   writeNote,
@@ -94,6 +97,9 @@ import "./journal.css";
 // 열림 0.5초, 닫힘 0.22초(태오 규칙: 닫힘도 모션, 열림보다 짧게).
 const j = copy.journal;
 const LEAVE = 220;
+// 작은 화면에서는 안내가 타자기 아래에 가려지므로, 나타날 때 한 번 보이는 데까지 종이를 내린다
+const intoView = (e: HTMLElement | null) =>
+  e?.scrollIntoView({ block: "nearest" });
 const line = (n: number) => ({ "--n": n }) as CSSProperties;
 
 export default function Journal({
@@ -105,21 +111,45 @@ export default function Journal({
 }) {
   const [today] = useState(() => todayKey());
   const [saved, setPages] = useState<JournalPage[]>(() => loadJournal());
-  // 오늘 장은 아직 아무것도 안 쓴 날에도 빈 종이로 보인다(저장은 글을 찍을 때 한다)
-  const pages = saved.some((p) => p.day === today)
-    ? saved
-    : [
+  // 다 찍지 않은 글: 다른 장을 고치러 가거나, 새로고침되거나, 앱이 꺼져도 잃지 않게 장마다 이 기기에 적어 둔다(12/26)
+  const [kept] = useState(loadDrafts);
+  const drafts = useRef(kept);
+  const keepDraft = (id: string, text: string) => {
+    const at = saveDraft(id, text);
+    const has = !!text.trim();
+    if (has) drafts.current[id] = { text, at };
+    else delete drafts.current[id];
+    setDraftIds((ids) =>
+      ids.includes(id) === has
+        ? ids
+        : has
+          ? [...ids, id]
+          : ids.filter((x) => x !== id),
+    );
+  };
+  const [draftIds, setDraftIds] = useState(() => Object.keys(kept)); // "쓰던 글 이어 쓰기"로 보일 장
+  // 오늘 장은 아직 아무것도 안 쓴 날에도 빈 종이로 보인다(저장은 글을 찍을 때 한다). 쓰던 글만 남은 지난 날도 같다
+  const [lateDays] = useState(() => draftDays(kept, saved));
+  const blankDays = [
+    ...lateDays.filter((d) => !saved.some((p) => p.id === d)),
+    ...(lateDays.includes(today) || saved.some((p) => p.day === today)
+      ? []
+      : [today]),
+  ];
+  const pages = blankDays.length
+    ? [
         ...saved,
-        {
-          id: today,
-          day: today,
+        ...blankDays.map((day) => ({
+          id: day,
+          day,
           mood: "",
           movie: null,
           after: null,
           note: "",
           at: 0,
-        },
-      ];
+        })),
+      ].sort((a, b) => a.day.localeCompare(b.day))
+    : saved;
   const [drawer, setDrawer] = useState<DrawerMovie[]>(() => loadDrawer());
   const [typewriter, setTypewriter] = useState<TypewriterId | null>(() =>
     loadTypewriter(),
@@ -168,6 +198,7 @@ export default function Journal({
     const done =
       file.size < 5_000_000 ? importJournal(await file.text()) : null;
     if (!done) return setBackup(j.importFailed);
+    if (!done.saved) return setBackup(j.saveFailed);
     setPages(done.pages);
     setDrawer(mergeDrawer(done.drawer));
     setBackup(j.imported(done.added));
@@ -229,6 +260,33 @@ export default function Journal({
   };
   // 3D를 그릴 수 없는 기기에서는 그림으로 된 책장을 쓴다
   const [no3d, setNo3d] = useState(false);
+  // 폰이 메모리를 아끼려고 3D 화면을 거둬 가면 까만 화면만 남는다. 같은 3D 장면을 새로 만들어 되살린다(12/26).
+  // 화면이 꺼져 있으면 돌아왔을 때 만들고, 짧은 사이에 거듭 끊기는 기기에서만 그림 책장으로 바꾼다
+  const [sceneNo, setSceneNo] = useState(0);
+  const losses = useRef<number[]>([]);
+  const waiting = useRef<(() => void) | null>(null);
+  useEffect(
+    () => () => {
+      if (waiting.current)
+        document.removeEventListener("visibilitychange", waiting.current);
+    },
+    [],
+  );
+  const reviveScene = () => {
+    const now = Date.now();
+    losses.current = [...losses.current.filter((t) => now - t < 30_000), now];
+    if (losses.current.length > 2) return setNo3d(true);
+    if (!document.hidden) return setSceneNo((n) => n + 1);
+    if (waiting.current) return;
+    const back = () => {
+      if (document.hidden) return;
+      document.removeEventListener("visibilitychange", back);
+      waiting.current = null;
+      setSceneNo((n) => n + 1);
+    };
+    waiting.current = back;
+    document.addEventListener("visibilitychange", back);
+  };
   // 기록에 들어올 때마다 책장부터 본다: 타자기를 꺼내 들어야 쓰기가 시작된다(이미 고른 사람도 같다. 쓰던 타자기를 다시 집거나 다른 것으로 바꾼다)
   // 열자마자 쓸 장: 맨 뒤(가장 최근) 장이 오늘 것이고 글이 비어 있을 때. 방금 보기로 한 영화의 새 장도 여기에 든다
   const lastPage = pages[pages.length - 1];
@@ -240,6 +298,7 @@ export default function Journal({
     loadTypewriter() && todayEmpty ? lastPage.id : null,
   );
   const [draft, setDraft] = useState("");
+  const [unsaved, setUnsaved] = useState(false); // 이 기기에 저장하지 못했을 때
   // 타자 소리: 고른 타자기의 소리 세트로 친다. 끄면 이 기기에 기억한다
   const [soundOn, setSoundOn] = useState(() => loadTypeSoundOn());
   const soundSet = typewriterSound(typewriter);
@@ -252,6 +311,7 @@ export default function Journal({
         typing: true,
       });
     setDraft(next);
+    if (writing) keepDraft(writing, next);
   };
   const [typedAt, setTypedAt] = useState<Record<string, number>>({}); // 날짜별로 다시 찍을 때 key를 바꾼다
   const rail = useRef<HTMLDivElement>(null);
@@ -440,20 +500,50 @@ export default function Journal({
     return () => cancelAnimationFrame(id);
   }, [draft, writing]);
 
-  // 다 찍지 않은 글: 보관함에서 다른 장을 고치러 가도 적던 글을 잃지 않게 장마다 들고 있는다
-  const drafts = useRef<Record<string, string>>({});
   const startWrite = (p: JournalPage) => {
-    if (writing && writing !== p.id && draft.trim())
-      drafts.current[writing] = draft;
-    const kept = writing === p.id ? draft : drafts.current[p.id];
+    setUnsaved(false);
     setWriting(p.id);
-    setDraft(kept || p.note);
+    setDraft(drafts.current[p.id]?.text || p.note);
+  };
+  // 타자기를 바꾸러 책장에 다녀올 때, 보고 있던 장과 거기에 쓰고 있었는지를 기억한다(12/26 태오: 다른 기록으로 바뀌면 안 된다)
+  const left = useRef<{ id: string; typing: boolean } | null>(null);
+  // 타자기를 집어 들면 떠나온 장으로 돌아간다. 처음 들어왔으면 쓰던 글이 있는 장에서 이어 쓰고, 없으면 오늘의 빈 장에 쓴다.
+  // 쓰던 글보다 나중에 보기로 한 영화가 있으면 그 영화의 장이 먼저다(쓰던 글은 그 장의 "이어 쓰기"로 남아 있다)
+  const sitDown = () => {
+    const from = left.current;
+    left.current = null;
+    setStage("write");
+    const seen = from && pages.find((p) => p.id === from.id);
+    if (seen) {
+      jump.current = seen.id;
+      if (from.typing) startWrite(seen);
+      return;
+    }
+    const late = pages
+      .filter((p) => drafts.current[p.id])
+      .sort((a, b) => drafts.current[b.id].at - drafts.current[a.id].at)[0];
+    if (late && !(todayEmpty && lastPage.at > drafts.current[late.id].at)) {
+      jump.current = late.id;
+      startWrite(late);
+    } else if (todayEmpty) startWrite(lastPage);
   };
   const stamp = (p: JournalPage) => {
+    let next = writeNote(p.id, draft);
+    if (!next) {
+      // 쓰던 글을 적어 둔 자리까지 비우고 한 번 더 해 본다. 그래도 안 되면 글을 그대로 두고 알린다
+      saveDraft(p.id, "");
+      next = writeNote(p.id, draft);
+    }
+    if (!next) {
+      saveDraft(p.id, draft);
+      haptic("confirm");
+      return setUnsaved(true);
+    }
+    setUnsaved(false);
     if (soundOn) playTypeSound(soundSet, "return");
     haptic("success");
-    setPages(writeNote(p.id, draft));
-    delete drafts.current[p.id];
+    setPages(next);
+    keepDraft(p.id, "");
     keepJournal();
     // 영화가 찍힌 장에 기록을 남겼으면 그 영화는 본 영화다: 포스터가 서랍에 꽂히고 뒷면에 이 기록이 보인다(12/22 태오)
     if (p.movie && draft.trim()) setDrawer(addToDrawer(p.movie));
@@ -503,7 +593,7 @@ export default function Journal({
   const erase = (gone: JournalPage[], source: "archive" | "paper" | "poster") => {
     const ids = gone.map((p) => p.id);
     setPages(deletePages(ids));
-    for (const id of ids) delete drafts.current[id];
+    for (const id of ids) keepDraft(id, "");
     if (writing && ids.includes(writing)) {
       setWriting(null);
       setDraft("");
@@ -694,6 +784,8 @@ export default function Journal({
             }
             onClick={() => {
               if (stage === "archive") return leaveArchive();
+              const { id } = pages[active] ?? lastPage;
+              left.current = { id, typing: writing === id };
               setWriting(null);
               setStage("shelf");
             }}
@@ -744,16 +836,12 @@ export default function Journal({
               saveTypewriter(id);
               setTypewriter(id);
               if (soundOn) prepareTypeSound(typewriterSound(id));
-              setStage("write");
-              if (todayEmpty) {
-                setWriting(lastPage.id);
-                setDraft("");
-              }
+              sitDown();
             }}
           />
         ) : (
           <ShelfScene
-            key={stage}
+            key={`${stage}-${sceneNo}`}
             start={stage}
             current={typewriter}
             posters={shelfPosters}
@@ -796,8 +884,7 @@ export default function Journal({
                 setTypewriter(FIRST_TYPEWRITER);
               }
               jump.current = page.id;
-              setWriting(page.id);
-              setDraft(page.note);
+              startWrite(page);
               setStage("write");
             }}
             onPick={(id) => {
@@ -805,13 +892,10 @@ export default function Journal({
               saveTypewriter(id);
               setTypewriter(id);
               if (soundOn) prepareTypeSound(typewriterSound(id));
-              setStage("write");
-              if (todayEmpty) {
-                setWriting(lastPage.id);
-                setDraft("");
-              }
+              sitDown();
             }}
             onFail={() => setNo3d(true)}
+            onLost={reviveScene}
           />
         )
       ) : (
@@ -996,11 +1080,21 @@ export default function Journal({
                                 {draft.length} / {NOTE_MAX}
                               </p>
                             )}
+                            {unsaved && (
+                              <p
+                                className="jr-share-error"
+                                role="alert"
+                                ref={intoView}
+                              >
+                                {j.saveFailed}
+                              </p>
+                            )}
                             <button
                               type="button"
                               className="jr-btn jr-btn-ghost home-press"
                               onClick={() => {
-                                delete drafts.current[p.id];
+                                keepDraft(p.id, "");
+                                setUnsaved(false);
                                 setWriting(null);
                               }}
                             >
@@ -1025,7 +1119,11 @@ export default function Journal({
                               className="jr-link home-press"
                               onClick={() => startWrite(p)}
                             >
-                              {p.note ? j.edit : j.write}
+                              {draftIds.includes(p.id)
+                                ? j.resume
+                                : p.note
+                                  ? j.edit
+                                  : j.write}
                             </button>
                             {/* 아직 아무것도 남지 않은 오늘 종이에는 지울 것이 없다 */}
                             {saved.includes(p) && (

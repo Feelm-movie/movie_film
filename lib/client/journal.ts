@@ -9,7 +9,7 @@ import { todayKey } from "./today";
 // 종이 모양(paper)은 나중에 판매할 기록 모델링으로 바꿔 끼울 자리다. 지금은 기본 종이 하나뿐이다.
 
 export const JOURNAL_KEY = "feelm:journal";
-const MAX_PAGES = 400; // 1년 넘게 매일 써도 남는다
+const DRAFTS_KEY = "feelm:journal-drafts"; // 아직 종이에 찍지 않은 글
 export const MOOD_MAX = 200;
 export const NOTE_MAX = 1500; // 12/23 태오: 300자에서 늘렸다
 export const NOTE_COUNT_FROM = 1400; // 여기부터 적은 글자 수를 보여 준다
@@ -79,9 +79,10 @@ export function cleanJournal(raw: unknown): JournalPage[] {
       at,
     });
   }
-  return [...byId.values()]
-    .sort((a, b) => a.day.localeCompare(b.day) || a.at - b.at)
-    .slice(-MAX_PAGES);
+  // 장 수를 제한하지 않는다: 오래된 기록을 말없이 지우지 않고, 저장소가 차면 알린다(writeNote)
+  return [...byId.values()].sort(
+    (a, b) => a.day.localeCompare(b.day) || a.at - b.at,
+  );
 }
 
 /** 기록에 남긴 영화(번호와 제목만), 최근 장부터. 추천 요청의 seen에 합쳐 다시 추천되지 않게 한다(lib/client/seen.ts seenForRequest).
@@ -111,13 +112,62 @@ export function loadJournal(): JournalPage[] {
   }
 }
 
-function save(pages: JournalPage[]) {
+/** 저장했으면 true. 저장소가 꽉 찼거나 막혀 있으면 false(추천은 그대로 된다) */
+function save(pages: JournalPage[]): boolean {
   try {
     window.localStorage.setItem(JOURNAL_KEY, JSON.stringify(pages));
+    return true;
   } catch {
-    // 저장소를 쓸 수 없으면 기록하지 않는다(추천은 그대로 된다)
+    return false;
   }
 }
+
+// 쓰던 글 (12/26): 종이에 찍기 전에 새로고침되거나 앱이 꺼져도 남도록 칠 때마다 이 기기에 적어 둔다.
+// 기록과 마찬가지로 서버나 GA로 보내지 않는다. 찍거나 그만 쓰거나 지우면 함께 지운다
+export type JournalDrafts = Record<string, { text: string; at: number }>;
+
+export function loadDrafts(): JournalDrafts {
+  const out: JournalDrafts = {};
+  try {
+    const raw: unknown = JSON.parse(
+      window.localStorage.getItem(DRAFTS_KEY) ?? "{}",
+    );
+    if (typeof raw !== "object" || raw === null || Array.isArray(raw))
+      return out;
+    for (const [id, d] of Object.entries(raw as Record<string, unknown>)) {
+      const { text, at } = (d ?? {}) as Record<string, unknown>;
+      if (DAY.test(id.slice(0, 10)) && typeof text === "string" && text.trim())
+        out[id] = {
+          text: text.slice(0, NOTE_MAX),
+          at: typeof at === "number" ? at : 0,
+        };
+    }
+  } catch {
+    // 읽을 수 없으면 쓰던 글이 없는 것으로 본다
+  }
+  return out;
+}
+
+/** 쓰던 글을 적어 두고 그 시각을 돌려준다. 빈 글이면 지운다. 다른 탭에서 쓰던 글을 덮지 않게 그때그때 다시 읽는다 */
+export function saveDraft(id: string, text: string, now = Date.now()) {
+  const drafts = loadDrafts();
+  if (text.trim()) drafts[id] = { text: text.slice(0, NOTE_MAX), at: now };
+  else delete drafts[id];
+  try {
+    if (Object.keys(drafts).length)
+      window.localStorage.setItem(DRAFTS_KEY, JSON.stringify(drafts));
+    else window.localStorage.removeItem(DRAFTS_KEY);
+  } catch {
+    // 저장소가 꽉 찼으면 화면에 있는 글만 남는다. 종이에 찍을 때 알린다
+  }
+  return now;
+}
+
+/** 쓰던 글이 있지만 아직 저장된 장이 없는 날(밤에 쓰다 꺼지고 다음 날 들어온 경우). 그날의 빈 장을 다시 보여 준다 */
+export const draftDays = (drafts: JournalDrafts, pages: JournalPage[]) =>
+  Object.keys(drafts).filter(
+    (id) => DAY.test(id) && !pages.some((p) => p.id === id),
+  );
 
 /** 추천을 받은 순간: 오늘의 빈 장(영화도 글도 없는 장)에 기분 한 줄만 적는다. 오늘 장이 하나도 없으면 새로 만든다.
  *  영화는 "보러 가기"를 눌러 보기로 했을 때 찍힌다(writeResult). 이미 글이나 영화가 있는 장은 건드리지 않는다 */
@@ -151,10 +201,12 @@ export function writeResult(
   const pages = loadJournal();
   const todays = pages.filter((p) => p.day === day);
   const same = todays.find((p) => p.movie?.id === movie.id);
-  const blank = todays.find((p) => !p.movie && !p.note);
+  // 쓰던 글이 있는 장은 빈 장이 아니다. 거기에 영화를 찍으면 쓰던 글이 엉뚱한 영화의 감상이 된다(12/26)
+  const drafts = loadDrafts();
+  const blank = todays.find((p) => !p.movie && !p.note && !drafts[p.id]);
   const text = mood.trim().slice(0, MOOD_MAX);
   const base = same ?? blank;
-  const taken = new Set(pages.map((p) => p.id));
+  const taken = new Set([...pages.map((p) => p.id), ...Object.keys(drafts)]);
   const page: JournalPage = {
     id: base?.id ?? (taken.has(day) ? `${day}#${movie.id}` : day),
     day,
@@ -185,13 +237,18 @@ export function writeAfter(
   return pages;
 }
 
-/** 기록 쓰기: 그 장에 내 글을 남긴다. 오늘 장은 추천을 받지 않았어도 쓸 수 있어서, 없으면 빈 장을 만든다 */
-export function writeNote(id: string, note: string, now = new Date()) {
+/** 기록 쓰기: 그 장에 내 글을 남긴다. 추천을 받지 않은 날도 쓸 수 있어서, 없으면 그날의 장을 만든다
+ *  (자정을 넘겨 찍어도 쓰기 시작한 날의 장에 남는다). 이 기기에 저장하지 못했으면 null */
+export function writeNote(
+  id: string,
+  note: string,
+  now = new Date(),
+): JournalPage[] | null {
   const pages = loadJournal();
   const text = note.trim().slice(0, NOTE_MAX);
   const i = pages.findIndex((p) => p.id === id);
   if (i >= 0) pages[i] = { ...pages[i], note: text };
-  else if (id === todayKey(now))
+  else if (DAY.test(id))
     pages.push({
       id,
       day: id,
@@ -203,8 +260,7 @@ export function writeNote(id: string, note: string, now = new Date()) {
     });
   else return pages;
   const next = cleanJournal(pages);
-  save(next);
-  return next;
+  return save(next) ? next : null;
 }
 
 /** 기록 지우기(12/24 태오): 고른 장을 통째로 지운다. 이 기기에만 있는 값이라 되살릴 수 없다 */
@@ -255,7 +311,12 @@ export function exportJournal(
 /** 내보낸 파일을 읽어 지금 기록에 합친다. 같은 장은 더 나중에 쓴 것이 남는다. 기록 파일이 아니면 null */
 export function importJournal(
   text: string,
-): { added: number; pages: JournalPage[]; drawer: unknown } | null {
+): {
+  added: number;
+  pages: JournalPage[];
+  drawer: unknown;
+  saved: boolean;
+} | null {
   let raw: unknown;
   try {
     raw = JSON.parse(text);
@@ -276,8 +337,7 @@ export function importJournal(
     if (!mine || p.at > mine.at) byDay.set(p.id, p);
   }
   const pages = cleanJournal([...byDay.values()]);
-  save(pages);
-  return { added, pages, drawer: file.drawer };
+  return { added, pages, drawer: file.drawer, saved: save(pages) };
 }
 
 /** 브라우저에 이 사이트의 저장소를 스스로 지우지 말아 달라고 부탁한다(들어주지 않는 브라우저도 있다) */
